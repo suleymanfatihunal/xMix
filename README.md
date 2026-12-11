@@ -1,6 +1,6 @@
 # xMix
 
-Açık kaynak, vMix tarzı **görsel/video yansıtma** programı. Görselleri ve videoları giriş olarak ekleyin,
+Açık kaynak **görsel/video yansıtma** programı. Görselleri ve videoları giriş olarak ekleyin,
 önizlemede hazırlayın, tek tuşla geçiş efektiyle ikinci (veya istediğiniz) monitöre tam ekran yansıtın.
 Projeyi `.xmix` dosyası olarak kaydedip daha sonra aynen geri açın.
 

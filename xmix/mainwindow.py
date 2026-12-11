@@ -1,4 +1,4 @@
-"""Ana kontrol penceresi (vMix tarzı: Önizleme | Geçişler | Yayın + giriş kutucukları)."""
+"""Ana kontrol penceresi (Önizleme | Geçişler | Yayın + giriş kutucukları)."""
 from __future__ import annotations
 
 import os

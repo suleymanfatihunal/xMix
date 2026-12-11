@@ -172,7 +172,7 @@ class FlowLayout(QLayout):
 
 
 class InputTile(QFrame):
-    """vMix tarzı giriş kutucuğu."""
+    """Giriş kutucuğu."""
 
     clicked = Signal(str)
     quickPlay = Signal(str)

@@ -1,3 +1,3 @@
-"""xMix - açık kaynak, vMix tarzı görsel/video yansıtma programı."""
+"""xMix - açık kaynak görsel/video yansıtma programı."""
 __version__ = "0.7.0"
 APP_NAME = "xMix"
