@@ -1,8 +1,10 @@
 """PDF / PowerPoint desteği: sayfaları görüntüye çevirir.
 
-PDF'ler Qt'nin kendi PDF motoruyla (QtPdf) açılır. PPTX/PPT/ODP dosyaları önce PDF'e
-dönüştürülür: Windows'ta yüklü PowerPoint ile, yoksa LibreOffice ile. Dönüştürülen PDF
-önbellekte saklanır, dosya değişmedikçe tekrar dönüştürülmez.
+PDF'ler Qt'nin kendi PDF motoruyla (QtPdf) açılır. Sunumlar önce PDF'e dönüştürülür:
+  1. Microsoft PowerPoint kuruluysa onunla (en iyi görünüm),
+  2. yoksa LibreOffice kuruluysa onunla,
+  3. hiçbiri yoksa xMix'in yerleşik PPTX okuyucusuyla (hiçbir program gerekmez).
+Dönüştürülen PDF önbellekte saklanır, dosya değişmedikçe tekrar dönüştürülmez.
 """
 from __future__ import annotations
 
@@ -19,7 +21,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtPdf import QPdfDocument
 
 PDF_EXT = {".pdf"}
-SLIDE_EXT = {".pptx", ".ppt", ".pps", ".ppsx", ".odp", ".key"}
+SLIDE_EXT = {".pptx", ".ppt", ".pps", ".ppsx", ".potx", ".pptm", ".ppsm", ".odp", ".key"}
 DOC_EXT = PDF_EXT | SLIDE_EXT
 
 _docs: dict[str, QPdfDocument] = {}
@@ -103,10 +105,24 @@ def _no_window():
     return subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
+OOXML_EXT = {".pptx", ".ppsx", ".potx", ".pptm", ".ppsm"}
+
+
+def _has_powerpoint() -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+        winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r"PowerPoint.Application\CLSID"))
+        return True
+    except OSError:
+        return False
+
+
 def _convert(src: str, out: str):
     src = os.path.abspath(src)
     errors = []
-    if sys.platform == "win32":
+    if _has_powerpoint():
         ps = (
             "$ErrorActionPreference='Stop';"
             "$pp = New-Object -ComObject PowerPoint.Application;"
@@ -116,7 +132,7 @@ def _convert(src: str, out: str):
         env = dict(os.environ, XMIX_SRC=src, XMIX_OUT=out)
         try:
             r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-                               env=env, capture_output=True, text=True, timeout=300,
+                               env=env, capture_output=True, text=True, timeout=120,
                                creationflags=_no_window())
             if os.path.exists(out):
                 return
@@ -128,7 +144,7 @@ def _convert(src: str, out: str):
         tmp = tempfile.mkdtemp(prefix="xmix_")
         try:
             subprocess.run([soffice, "--headless", "--convert-to", "pdf", "--outdir", tmp, src],
-                           capture_output=True, timeout=300, creationflags=_no_window())
+                           capture_output=True, timeout=120, creationflags=_no_window())
             produced = os.path.join(tmp, os.path.splitext(os.path.basename(src))[0] + ".pdf")
             if os.path.exists(produced):
                 shutil.move(produced, out)
@@ -136,10 +152,19 @@ def _convert(src: str, out: str):
             errors.append("LibreOffice dönüştüremedi.")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-    else:
-        errors.append("LibreOffice bulunamadı.")
-    raise RuntimeError("Sunum açılamadı. Microsoft PowerPoint veya LibreOffice kurulu olmalı "
-                       "(ya da dosyayı PDF olarak kaydedip ekleyin).\n" + "\n".join(errors))
+    # Yerleşik okuyucu: hiçbir program gerektirmez (PPTX ailesi)
+    if os.path.splitext(src)[1].lower() in OOXML_EXT:
+        try:
+            from .pptx_render import render_pptx_to_pdf
+            tmp_out = out + ".part"
+            render_pptx_to_pdf(src, tmp_out)
+            os.replace(tmp_out, out)
+            return
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"Yerleşik okuyucu: {e}")
+    raise RuntimeError("Sunum açılamadı. Eski .ppt / .odp / .key dosyaları için PowerPoint veya LibreOffice "
+                       "gerekir; ya da dosyayı PowerPoint'te .pptx veya PDF olarak kaydedip ekleyin.\n"
+                       + "\n".join(errors))
 
 
 def _find_soffice() -> str | None:

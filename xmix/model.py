@@ -30,7 +30,7 @@ FIT_MODES = [
 ]
 
 
-DOC_EXT = {".pdf", ".pptx", ".ppt", ".pps", ".ppsx", ".odp", ".key"}
+DOC_EXT = {".pdf", ".pptx", ".ppt", ".pps", ".ppsx", ".potx", ".pptm", ".ppsm", ".odp", ".key"}
 AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wma", ".aiff", ".aif"}
 
 

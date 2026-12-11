@@ -25,10 +25,13 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
 - **Video kontrolü:** Oynat/duraklat, ±10 sn, başa sar, sürükleyerek ileri-geri sarma, geçen/kalan süre. Önizlemede sardığınız
   noktadan yayına alınır.
 - **Ses:** Girişe göre sessize alma ve ses seviyesi, ana ses seviyesi ve yayın sessiz butonu.
-- **PDF ve PowerPoint (PPTX/PPT/ODP):** Eklenince sayfalarına ayrılır. Yayındayken → / ← veya PageDown / PageUp
+- **PDF ve PowerPoint (PPTX/PPSX/POTX):** Eklenince sayfalarına ayrılır. Yayındayken → / ← veya PageDown / PageUp
   (sunum kumandası) ile sayfa değişir; son sayfadan sonra sıradaki girişe geçilir. 📄 **Sayfalar** penceresinde tüm
-  sayfalar küçük resim olarak görünür, tıklayarak istediğiniz sayfaya atlarsınız. PPTX için bilgisayarda Microsoft
-  PowerPoint veya LibreOffice kurulu olmalı (PDF için hiçbir şey gerekmez).
+  sayfalar küçük resim olarak görünür, tıklayarak istediğiniz sayfaya atlarsınız.
+  **PowerPoint gerekmez:** xMix'in yerleşik PPTX okuyucusu slaytları (arka plan, tema renkleri, şekiller, metinler,
+  madde işaretleri, resimler, tablolar, gruplar) kendisi çizer. Bilgisayarda PowerPoint veya LibreOffice varsa, en iyi
+  görünüm için önce onlar kullanılır. Grafik (chart) ve SmartArt yalnızca PowerPoint/LibreOffice ile tam görünür.
+  Eski .ppt / .odp dosyaları için PowerPoint veya LibreOffice gerekir.
 - **Her zaman üstte çıkış:** Tam ekran çıkış Win+D (masaüstünü göster) veya küçültme ile kaybolmaz; görev çubuğunda ve
   Alt+Tab'da ayrı pencere olarak görünmez, Windows görev çubuğu yansıtılan ekranın üstüne çıkamaz, kontrol penceresine geçerken titremez. Kapatmak için F11 veya TAM EKRAN butonu.
 - **Ses / müzik (MP3, WAV, FLAC, M4A, AAC, OGG, OPUS, WMA):** İki şekilde yayınlanır:
