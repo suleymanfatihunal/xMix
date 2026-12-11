@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import os
+import sys
 
-from PySide6.QtCore import (QObject, QEasingCurve, QRectF, QSizeF, Qt, QUrl,
+from PySide6.QtCore import (QEvent, QObject, QTimer, QEasingCurve, QRectF, QSizeF, Qt, QUrl,
                             QVariantAnimation, Signal)
 from PySide6.QtGui import QBrush, QColor, QPainter, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
@@ -11,7 +12,7 @@ from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (QGraphicsPixmapItem, QGraphicsRectItem,
                                QGraphicsScene, QGraphicsView, QFrame)
 
-from . import imageproc
+from . import docs, imageproc
 from .model import MediaItem
 
 
@@ -40,6 +41,11 @@ class Layer(QGraphicsRectItem):
             self.child = QGraphicsPixmapItem(self)
             self.child.setTransformationMode(Qt.SmoothTransformation)
             self._image = imageproc.render(item.path, item.edits)
+        elif item.kind == "document":
+            self.setBrush(QColor("black"))
+            self.child = QGraphicsPixmapItem(self)
+            self.child.setTransformationMode(Qt.SmoothTransformation)
+            self._image = None
         elif item.kind == "video":
             self.setBrush(QColor("black"))
             self.child = QGraphicsVideoItem(self)
@@ -62,8 +68,18 @@ class Layer(QGraphicsRectItem):
         if self.item is None or self.child is None:
             return
         fit = self.item.fit
-        if self.item.kind == "image":
+        if self.item.kind == "document":
+            # sayfayı hedef çözünürlükte çiz (keskin görüntü)
+            if fit == "cover":
+                img = docs.render_page(self.item.path, self.item.page, int(W * 3), int(H * 3))
+            else:
+                img = docs.render_page(self.item.path, self.item.page, int(W), int(H))
+            self._image = img
+        if self.item.kind in ("image", "document"):
             img = self._image
+            if img is None or img.isNull():
+                self.child.setPixmap(QPixmap())
+                return
             if img.isNull():
                 return
             mode = {"contain": Qt.KeepAspectRatio, "cover": Qt.KeepAspectRatioByExpanding,
@@ -200,8 +216,10 @@ class OutputEngine(QObject):
                 lay.apply_audio()
 
     def refresh_current(self):
-        """Düzenleme sonrası görseli yeniden çiz."""
-        if self.current and self.current.item and self.current.item.kind == "image":
+        """Düzenleme / sayfa değişimi sonrası yeniden çiz."""
+        if self.current and self.current.item and self.current.item.kind == "document":
+            self.current.relayout()
+        elif self.current and self.current.item and self.current.item.kind == "image":
             self.current._image = imageproc.render(self.current.item.path, self.current.item.edits)
             self.current.relayout()
         elif self.current and self.current.item and self.current.item.kind == "color":
@@ -304,19 +322,68 @@ class SceneView(QGraphicsView):
 
 
 class OutputWindow(SceneView):
-    """Seçilen monitörde çerçevesiz tam ekran çıkış."""
+    """Seçilen monitörde çerçevesiz, her zaman üstte duran tam ekran çıkış.
+
+    Windows'ta Win+D (masaüstünü göster) veya simge durumuna küçültme olduğunda
+    pencere kendini hemen geri getirir.
+    """
 
     def __init__(self, engine: OutputEngine):
         super().__init__(engine, None, use_gl=True)
         self.setWindowTitle("xMix - Çıkış")
-        self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
+        self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setCursor(Qt.BlankCursor)
         self.setStyleSheet("background:black;")
+        self._wanted = False
+        self._screen = None
+        self._guard = QTimer(self, interval=400)
+        self._guard.timeout.connect(self._keep_on_top)
 
     def show_on(self, screen):
+        self._wanted = True
+        self._screen = screen
         self.hide()
         self.setScreen(screen)
         g = screen.geometry()
         self.setGeometry(g)
         self.showFullScreen()
         self.raise_()
+        self._guard.start()
+
+    def stop(self):
+        self._wanted = False
+        self._guard.stop()
+        self.hide()
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() == QEvent.WindowStateChange and self._wanted and (self.windowState() & Qt.WindowMinimized):
+            QTimer.singleShot(0, self._restore)
+
+    def _restore(self):
+        if self._wanted:
+            self.setWindowState(Qt.WindowFullScreen)
+            self.showFullScreen()
+            self._set_topmost()
+
+    def _keep_on_top(self):
+        if not self._wanted:
+            return
+        if not self.isVisible() or self.isMinimized():
+            self._restore()
+            return
+        self._set_topmost()
+
+    def _set_topmost(self):
+        if sys.platform != "win32":
+            return
+        try:
+            import ctypes
+            user32 = ctypes.windll.user32
+            hwnd = int(self.winId())
+            if user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            # HWND_TOPMOST=-1, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW
+            user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010 | 0x0040)
+        except Exception:
+            pass

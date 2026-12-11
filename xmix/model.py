@@ -30,8 +30,13 @@ FIT_MODES = [
 ]
 
 
+DOC_EXT = {".pdf", ".pptx", ".ppt", ".pps", ".ppsx", ".odp", ".key"}
+
+
 def media_kind(path: str) -> str | None:
     ext = os.path.splitext(path)[1].lower()
+    if ext in DOC_EXT:
+        return "document"
     if ext in IMAGE_EXT:
         return "image"
     if ext in VIDEO_EXT:
@@ -70,7 +75,7 @@ class ImageEdits:
 @dataclass
 class MediaItem:
     path: str
-    kind: str = "image"                 # image | video | color
+    kind: str = "image"                 # image | video | color | document (pdf/pptx)
     name: str = ""
     duration: float = 5.0               # saniye; görseller için otomatik ilerleme süresi (0 = elle)
     transition: str = "fade"
@@ -80,6 +85,7 @@ class MediaItem:
     volume: int = 100                   # video ses (0-100)
     muted: bool = False                 # video sesi kapalı
     color: str = "#000000"              # kind == color ise
+    page: int = 0                       # kind == document ise açık sayfa (0'dan başlar)
     edits: ImageEdits = field(default_factory=ImageEdits)
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
 

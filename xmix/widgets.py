@@ -1,6 +1,8 @@
 """Arayüz parçaları: akışlı yerleşim, giriş kutucukları, video kontrol çubuğu, öğe ayarları."""
 from __future__ import annotations
 
+import os
+
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
 from PySide6.QtMultimedia import QMediaPlayer
@@ -10,7 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QDialog, QDialogButtonBo
                                QPushButton, QSizePolicy, QSlider, QToolButton,
                                QVBoxLayout, QWidget)
 
-from . import imageproc
+from . import docs, imageproc
 from .model import FIT_MODES, MediaItem
 
 TILE_THUMB = QSize(192, 108)
@@ -35,6 +37,15 @@ def make_thumb(item: MediaItem, size: QSize = TILE_THUMB) -> QPixmap:
     elif not item.exists:
         p.setPen(QColor("#ff6666"))
         p.drawText(pm.rect(), Qt.AlignCenter, "DOSYA BULUNAMADI")
+    elif item.kind == "document":
+        img = docs.render_page(item.path, item.page, size.width(), size.height()) if docs.pdf_path_for(item.path) else None
+        if img is not None and not img.isNull():
+            p.drawImage((size.width() - img.width()) // 2, (size.height() - img.height()) // 2, img)
+        else:
+            p.fillRect(pm.rect(), QColor(60, 40, 30))
+            p.setPen(QColor("white"))
+            msg = "Açılamadı" if docs.error_for(item.path) else "Hazırlanıyor…"
+            p.drawText(pm.rect(), Qt.AlignCenter, f"{os.path.splitext(item.path)[1].upper()[1:]}\n{msg}")
     elif item.kind == "image":
         img = imageproc.render(item.path, item.edits, max_side=400)
         if not img.isNull():
@@ -49,6 +60,39 @@ def make_thumb(item: MediaItem, size: QSize = TILE_THUMB) -> QPixmap:
         p.drawText(pm.rect().adjusted(6, 0, 0, -4), Qt.AlignLeft | Qt.AlignBottom, "VİDEO")
     p.end()
     return pm
+
+
+class ElideLabel(QLabel):
+    """Uzun metni kırparak (…) gösteren, pencereyi genişletmeyen etiket."""
+
+    def __init__(self, text="", parent=None):
+        super().__init__(parent)
+        self._full = ""
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.setMinimumWidth(10)
+        self.setText(text)
+
+    def setText(self, text):
+        self._full = text
+        self._update()
+
+    def fullText(self):
+        return self._full
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._update()
+
+    def _update(self):
+        w = max(10, self.width() - 12)
+        super().setText(self.fontMetrics().elidedText(self._full, Qt.ElideRight, w))
+        self.setToolTip(self._full)
+
+    def minimumSizeHint(self):
+        return QSize(10, super().minimumSizeHint().height())
+
+    def sizeHint(self):
+        return QSize(100, super().sizeHint().height())
 
 
 class FlowLayout(QLayout):
@@ -125,6 +169,7 @@ class InputTile(QFrame):
     removeMe = Signal(str)
     moveBy = Signal(str, int)
     editImage = Signal(str)
+    openPages = Signal(str)
 
     def __init__(self, item: MediaItem, index: int):
         super().__init__()
@@ -143,7 +188,7 @@ class InputTile(QFrame):
         self.b_quick = self._btn("Hızlı", "Hızlı Geçiş ile yayına al (çift tık)", lambda: self.quickPlay.emit(self.item_id))
         self.b_cut = self._btn("Kes", "Anında yayına al", lambda: self.cutLive.emit(self.item_id))
         self.b_mute = self._btn("🔊", "Sesi aç/kapat", lambda: self.toggleMute.emit(self.item_id))
-        self.b_loop = self._btn("⟲", "Döngü", lambda: self.toggleLoop.emit(self.item_id))
+        self.b_loop = self._btn("⟲", "Döngü", self._loop_or_pages)
         self.b_loop.setCheckable(True)
         self.b_set = self._btn("⚙", "Ayarlar / Düzenle", lambda: self.openSettings.emit(self.item_id))
         for b in (self.b_quick, self.b_cut, self.b_mute, self.b_loop, self.b_set):
@@ -151,6 +196,12 @@ class InputTile(QFrame):
         v.addWidget(self.header); v.addWidget(self.thumb); v.addLayout(row)
         self.update_item(item, index)
         self.set_state(False, False)
+
+    def _loop_or_pages(self):
+        if self.kind == "document":
+            self.openPages.emit(self.item_id)
+        else:
+            self.toggleLoop.emit(self.item_id)
 
     def _btn(self, text, tip, fn):
         b = QToolButton(); b.setText(text); b.setToolTip(tip); b.clicked.connect(fn)
@@ -164,20 +215,29 @@ class InputTile(QFrame):
         self.index = index
         self.kind = item.kind
         self._name = item.name
+        self._pages = ""
+        if item.kind == "document":
+            n = docs.page_count(item.path) if docs.pdf_path_for(item.path) else 0
+            self._pages = f"{item.page + 1}/{n}" if n else ""
         self._set_header()
         if thumb:
             self.thumb.setPixmap(make_thumb(item))
         is_video = item.kind == "video"
+        is_doc = item.kind == "document"
         self.b_mute.setEnabled(is_video)
-        self.b_loop.setEnabled(is_video)
+        self.b_loop.setEnabled(is_video or is_doc)
         self.b_mute.setText("🔇" if item.muted else "🔊")
-        self.b_loop.setChecked(item.loop)
+        self.b_loop.setCheckable(is_video)
+        self.b_loop.setText("📄" if is_doc else "⟲")
+        self.b_loop.setToolTip("Sayfalar" if is_doc else "Döngü")
+        self.b_loop.setChecked(is_video and item.loop)
         self.setToolTip(item.path or item.name)
 
     def _set_header(self):
         fm = self.header.fontMetrics()
-        name = fm.elidedText(self._name, Qt.ElideRight, TILE_THUMB.width() - 30)
-        self.header.setText(f" <b>{self.index + 1}</b>&nbsp; {name}")
+        extra = f"  [{self._pages}]" if self._pages else ""
+        name = fm.elidedText(self._name, Qt.ElideRight, TILE_THUMB.width() - 30 - fm.horizontalAdvance(extra))
+        self.header.setText(f" <b>{self.index + 1}</b>&nbsp; {name}{extra}")
 
     def set_state(self, preview: bool, live: bool):
         color = C_LIVE if live else (C_PREVIEW if preview else C_IDLE)
@@ -203,6 +263,8 @@ class InputTile(QFrame):
         m.addSeparator()
         a = m.addAction("Görseli düzenle (kırp, döndür, renk)…", lambda: self.editImage.emit(self.item_id))
         a.setEnabled(self.kind == "image")
+        if self.kind == "document":
+            m.addAction("Sayfalar…", lambda: self.openPages.emit(self.item_id))
         m.addAction("Ayarlar…", lambda: self.openSettings.emit(self.item_id))
         m.addSeparator()
         m.addAction("Kaldır", lambda: self.removeMe.emit(self.item_id))
@@ -212,10 +274,23 @@ class InputTile(QFrame):
 class VideoBar(QWidget):
     """Bir motorun (önizleme/yayın) videosu için oynat/duraklat, sarma ve süre."""
 
-    def __init__(self, engine, parent=None):
+    def __init__(self, engine, parent=None, on_page=None, on_pages=None):
         super().__init__(parent)
         self.engine = engine
+        self.on_page = on_page
+        self.on_pages = on_pages
         h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0)
+        # Belge (PDF/PPTX) sayfa kontrolleri
+        self.pg_prev = QToolButton(); self.pg_prev.setText("◀ Önceki sayfa")
+        self.pg_prev.clicked.connect(lambda: self._page(-1))
+        self.pg_lbl = QLabel(""); self.pg_lbl.setAlignment(Qt.AlignCenter); self.pg_lbl.setMinimumWidth(70)
+        self.pg_next = QToolButton(); self.pg_next.setText("Sonraki sayfa ▶")
+        self.pg_next.clicked.connect(lambda: self._page(1))
+        self.pg_all = QToolButton(); self.pg_all.setText("📄 Sayfalar…")
+        self.pg_all.clicked.connect(lambda: self.on_pages and self.engine.item and self.on_pages(self.engine.item.id))
+        self._page_widgets = (self.pg_prev, self.pg_lbl, self.pg_next, self.pg_all)
+        for w in self._page_widgets:
+            w.setFocusPolicy(Qt.NoFocus); h.addWidget(w); w.hide()
         self.b_play = QToolButton(); self.b_play.setText("⏯"); self.b_play.setToolTip("Oynat / Duraklat")
         self.b_play.clicked.connect(self._toggle)
         self.b_restart = QToolButton(); self.b_restart.setText("⏮"); self.b_restart.setToolTip("Başa sar")
@@ -230,10 +305,24 @@ class VideoBar(QWidget):
         for w in (self.b_restart, self.b_back, self.b_play, self.b_fwd):
             w.setFocusPolicy(Qt.NoFocus); h.addWidget(w)
         h.addWidget(self.slider, 1); h.addWidget(self.time)
+        self._video_widgets = (self.b_restart, self.b_back, self.b_play, self.b_fwd, self.slider, self.time)
         self._t = QTimer(self, interval=200); self._t.timeout.connect(self._tick); self._t.start()
 
     def _toggle(self):
         self.engine.toggle_pause()
+
+    def _page(self, d):
+        it = self.engine.item
+        if it and it.kind == "document" and self.on_page:
+            self.on_page(it.id, it.page + d)
+
+    def _set_mode(self, doc: bool):
+        if self.pg_prev.isVisible() == doc:
+            return
+        for w in self._page_widgets:
+            w.setVisible(doc)
+        for w in self._video_widgets:
+            w.setVisible(not doc)
 
     def _seek(self, v):
         p = self.engine.player
@@ -248,6 +337,15 @@ class VideoBar(QWidget):
                 p.play()
 
     def _tick(self):
+        it = self.engine.item
+        if it is not None and it.kind == "document":
+            self._set_mode(True)
+            n = docs.page_count(it.path) if docs.pdf_path_for(it.path) else 0
+            self.pg_lbl.setText(f"{it.page + 1} / {n}" if n else "…")
+            self.pg_prev.setEnabled(it.page > 0)
+            self.pg_next.setEnabled(it.page < n - 1)
+            return
+        self._set_mode(False)
         p = self.engine.player
         on = p is not None
         for w in (self.b_play, self.b_restart, self.b_back, self.b_fwd, self.slider):
@@ -287,7 +385,7 @@ class ItemDialog(QDialog):
         self.duration.setValue(item.duration)
         self.duration.setToolTip("Otomatik playlist açıkken bu görsel kaç saniye ekranda kalsın")
         if item.kind != "video":
-            f.addRow("Playlist süresi:", self.duration)
+            f.addRow("Sayfa başına süre:" if item.kind == "document" else "Playlist süresi:", self.duration)
         if item.kind == "video":
             self.vol = QSlider(Qt.Horizontal); self.vol.setRange(0, 100); self.vol.setValue(item.volume)
             self.mute = QCheckBox("Sessiz"); self.mute.setChecked(item.muted)
@@ -326,3 +424,81 @@ class ItemDialog(QDialog):
             it.volume, it.muted, it.loop = self.vol.value(), self.mute.isChecked(), self.loop.isChecked()
         if it.kind == "color":
             it.color = self._color
+
+
+class PagesWindow(QDialog):
+    """Bir PDF/PPTX girişinin tüm sayfalarını küçük resim olarak gösterir."""
+
+    def __init__(self, main, item: MediaItem):
+        super().__init__(main)
+        from PySide6.QtWidgets import QListWidget, QListWidgetItem, QListView
+        self._QListWidgetItem = QListWidgetItem
+        self.main = main
+        self.item = item
+        self.setWindowTitle(f"Sayfalar — {item.name}")
+        self.resize(980, 640)
+        v = QVBoxLayout(self)
+        top = QHBoxLayout()
+        self.info = QLabel()
+        b_prev = QPushButton("◀ Önceki"); b_prev.clicked.connect(lambda: main.change_page(item.id, item.page - 1))
+        b_next = QPushButton("Sonraki ▶"); b_next.clicked.connect(lambda: main.change_page(item.id, item.page + 1))
+        b_prevw = QPushButton("Önizlemeye al"); b_prevw.clicked.connect(lambda: main.set_preview(item.id))
+        b_live = QPushButton("● Yayına al"); b_live.clicked.connect(lambda: main.go_live(item.id, None))
+        b_live.setStyleSheet("background:#a31515;font-weight:bold;")
+        for w in (b_prev, b_next):
+            top.addWidget(w)
+        top.addWidget(self.info, 1)
+        top.addWidget(b_prevw); top.addWidget(b_live)
+        v.addLayout(top)
+        v.addWidget(QLabel("Tıkla: o sayfaya geç  ·  Çift tık: o sayfayı yayına al  ·  "
+                           "Klavye/sunum kumandası: → ← veya PageDown/PageUp"))
+        self.list = QListWidget()
+        self.list.setViewMode(QListView.IconMode)
+        self.list.setResizeMode(QListView.Adjust)
+        self.list.setMovement(QListView.Static)
+        self.list.setIconSize(QSize(220, 124))
+        self.list.setSpacing(8)
+        self.list.setUniformItemSizes(True)
+        self.list.itemClicked.connect(lambda li: main.change_page(item.id, self.list.row(li)))
+        self.list.itemDoubleClicked.connect(self._dbl)
+        v.addWidget(self.list, 1)
+        self._next = 0
+        self._timer = QTimer(self, interval=0)
+        self._timer.timeout.connect(self._render_some)
+        self.reload()
+
+    def _dbl(self, li):
+        self.main.change_page(self.item.id, self.list.row(li))
+        if self.main.live_id != self.item.id:
+            self.main.go_live(self.item.id, None)
+
+    def reload(self):
+        self.list.clear()
+        n = docs.page_count(self.item.path) if docs.pdf_path_for(self.item.path) else 0
+        ph = QPixmap(220, 124); ph.fill(QColor(40, 40, 40))
+        for i in range(n):
+            self.list.addItem(self._QListWidgetItem(ph, f"{i + 1}"))
+        self._next = 0
+        if n:
+            self._timer.start()
+        self.sync()
+
+    def _render_some(self):
+        n = self.list.count()
+        for _ in range(3):
+            if self._next >= n:
+                self._timer.stop()
+                return
+            img = docs.render_page(self.item.path, self._next, 220, 124)
+            pm = QPixmap(220, 124); pm.fill(QColor("black"))
+            p = QPainter(pm); p.drawImage((220 - img.width()) // 2, (124 - img.height()) // 2, img); p.end()
+            self.list.item(self._next).setIcon(pm)
+            self._next += 1
+
+    def sync(self):
+        n = self.list.count()
+        live = " (YAYINDA)" if self.main.live_id == self.item.id else ""
+        self.info.setText(f"  Sayfa {self.item.page + 1} / {n}{live}" if n else "  Hazırlanıyor…")
+        if 0 <= self.item.page < n:
+            self.list.setCurrentRow(self.item.page)
+            self.list.scrollToItem(self.list.item(self.item.page))

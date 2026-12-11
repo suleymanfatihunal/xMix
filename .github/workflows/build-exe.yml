@@ -29,3 +29,12 @@ jobs:
             Değişiklik: ${{ github.event.head_commit.message }}
           files: dist/xMix.exe
           make_latest: true
+      - name: Eski sürümleri sil (yalnızca en yeni exe kalsın)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: v${{ steps.ver.outputs.v }}-build${{ github.run_number }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName -q '.[].tagName' \
+            | grep -vx "$KEEP" \
+            | while read -r t; do gh release delete "$t" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag; done

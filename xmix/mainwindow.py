@@ -11,13 +11,13 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox,
                                QPushButton, QScrollArea, QSlider, QSpinBox,
                                QSplitter, QToolButton, QVBoxLayout, QWidget)
 
-from . import APP_NAME, __version__
+from . import APP_NAME, __version__, docs
 from .editor import ImageEditDialog
-from .model import (IMAGE_EXT, PROJECT_EXT, TRANSITIONS, VIDEO_EXT, MediaItem,
+from .model import (DOC_EXT, IMAGE_EXT, PROJECT_EXT, TRANSITIONS, VIDEO_EXT, MediaItem,
                     Project, media_kind)
 from .output import OutputEngine, OutputWindow, SceneView
-from .widgets import (C_LIVE, C_PREVIEW, FlowLayout, InputTile, ItemDialog,
-                      VideoBar)
+from .widgets import (C_LIVE, C_PREVIEW, ElideLabel, FlowLayout, InputTile,
+                      ItemDialog, PagesWindow, VideoBar)
 
 # Orta sütundaki geçiş butonları: (etiket, geçiş türü, kısayol)
 TRANSITION_BUTTONS = [
@@ -34,7 +34,8 @@ SHORTCUT_HELP = """<b>Kısayollar</b><br>
 <b>Space</b>: Hızlı Geçiş (önizleme → yayın)<br>
 <b>Enter</b>: Kes &nbsp; <b>F</b>: Fade &nbsp; <b>W</b>: Wipe &nbsp; <b>S</b>: Kaydır &nbsp; <b>Z</b>: Zoom<br>
 <b>B</b>: Siyah ekran (FTB) aç/kapa<br>
-<b>→ / ←</b>: sıradaki / önceki girişi yayına al<br>
+<b>→ / ←</b>: sıradaki / önceki girişi yayına al (yayında PDF/PPTX varsa önce sayfaları geçer)<br>
+<b>PageDown / PageUp</b>: yayındaki belgede sonraki / önceki sayfa (sunum kumandası)<br>
 <b>K</b>: yayındaki videoyu duraklat/oynat &nbsp; <b>M</b>: yayın sesini kapat/aç<br>
 <b>F11</b>: tam ekran çıkışı aç/kapa (çıkış ekranında Esc kapatır)<br>
 <b>Ctrl+S / Ctrl+O / Ctrl+N</b>: kaydet / aç / yeni proje"""
@@ -66,7 +67,7 @@ class TileArea(QWidget):
         self.main = main
         self.setAcceptDrops(True)
         self.flow = FlowLayout(self)
-        self.hint = QLabel("Görsel veya videoları buraya sürükleyip bırakın ya da “+ Medya Ekle”ye tıklayın.")
+        self.hint = QLabel("Görsel, video, PDF veya PowerPoint dosyalarını buraya sürükleyip bırakın ya da “+ Medya Ekle”ye tıklayın.")
         self.hint.setStyleSheet("color:#888;padding:20px;")
 
     def dragEnterEvent(self, e):
@@ -94,6 +95,7 @@ class MainWindow(QMainWindow):
         self.live_id: str | None = None
         self.ftb_restore: str | None = None
         self.tiles: dict[str, InputTile] = {}
+        self.pages_windows: dict[str, PagesWindow] = {}
         self._loading = False
 
         self.prog = OutputEngine(audio_enabled=True)
@@ -102,9 +104,11 @@ class MainWindow(QMainWindow):
         self.prog.error.connect(lambda m: self.statusBar().showMessage(m, 8000))
         self.output_win = OutputWindow(self.prog)
         self.output_win.escapePressed.connect(lambda: self.btn_full.setChecked(False))
+        docs.notifier.ready.connect(self._on_doc_ready)
+        docs.notifier.failed.connect(self._on_doc_failed)
 
         self.adv_timer = QTimer(self, singleShot=True)
-        self.adv_timer.timeout.connect(self.next_live)
+        self.adv_timer.timeout.connect(self._auto_tick)
 
         self.setStyleSheet(STYLE)
         self._build_ui()
@@ -140,20 +144,20 @@ class MainWindow(QMainWindow):
         top.addWidget(b)
 
         # --- önizleme
-        self.prev_header = QLabel(); self.prev_header.setFixedHeight(22)
+        self.prev_header = ElideLabel(); self.prev_header.setFixedHeight(22)
         self.prev_header.setStyleSheet(f"background:{C_PREVIEW};color:white;font-weight:bold;padding-left:6px;")
         self.prev_view = SceneView(self.prev)
         self.prev_view.setMinimumSize(320, 180)
-        self.prev_bar = VideoBar(self.prev)
+        self.prev_bar = VideoBar(self.prev, on_page=self.change_page, on_pages=self.open_pages)
         pcol = QVBoxLayout(); pcol.setSpacing(3)
         pcol.addWidget(self.prev_header); pcol.addWidget(self.prev_view, 1); pcol.addWidget(self.prev_bar)
 
         # --- yayın
-        self.prog_header = QLabel(); self.prog_header.setFixedHeight(22)
+        self.prog_header = ElideLabel(); self.prog_header.setFixedHeight(22)
         self.prog_header.setStyleSheet(f"background:{C_LIVE};color:white;font-weight:bold;padding-left:6px;")
         self.prog_view = SceneView(self.prog)
         self.prog_view.setMinimumSize(320, 180)
-        self.prog_bar = VideoBar(self.prog)
+        self.prog_bar = VideoBar(self.prog, on_page=self.change_page, on_pages=self.open_pages)
         audio = QHBoxLayout()
         self.btn_mute = QToolButton(); self.btn_mute.setText("🔊 Ses"); self.btn_mute.setCheckable(True)
         self.btn_mute.setToolTip("Yayın sesini kapat/aç (M)"); self.btn_mute.setFocusPolicy(Qt.NoFocus)
@@ -274,8 +278,10 @@ class MainWindow(QMainWindow):
             sc(key, lambda k=kind: self.transition(k))
         sc("Enter", lambda: self.transition("cut"))
         sc("B", self.toggle_ftb)
-        sc("Right", self.next_live)
-        sc("Left", self.prev_live)
+        sc("Right", lambda: self.step_live(1))
+        sc("Left", lambda: self.step_live(-1))
+        sc("PgDown", lambda: self.step_live(1, pages_only=True))
+        sc("PgUp", lambda: self.step_live(-1, pages_only=True))
         sc("K", self.prog.toggle_pause)
         sc("M", lambda: self.btn_mute.toggle())
         sc("F11", lambda: self.btn_full.toggle())
@@ -375,7 +381,7 @@ class MainWindow(QMainWindow):
             self.output_win.show_on(self._screen())
             self.activateWindow()
         else:
-            self.output_win.hide()
+            self.output_win.stop()
 
     # ============================================================ Girişler
     def _item(self, item_id) -> MediaItem | None:
@@ -410,6 +416,7 @@ class MainWindow(QMainWindow):
             t.removeMe.connect(self.remove_item)
             t.moveBy.connect(self.move_item)
             t.editImage.connect(self.edit_image)
+            t.openPages.connect(self.open_pages)
             flow.addWidget(t)
             self.tiles[it.id] = t
         if not self.project.items:
@@ -427,14 +434,21 @@ class MainWindow(QMainWindow):
         if t:
             t.update_item(it, self._index(it.id), thumb)
 
+    def _page_info(self, it):
+        if it and it.kind == "document":
+            n = docs.page_count(it.path) if docs.pdf_path_for(it.path) else 0
+            return f"  [sayfa {it.page + 1}/{n}]" if n else "  [hazırlanıyor…]"
+        return ""
+
     def _update_headers(self):
         p, l = self._item(self.preview_id), self._item(self.live_id)
         pi, li = self._index(self.preview_id), self._index(self.live_id)
-        self.prev_header.setText(f"ÖNİZLEME  —  {pi + 1}. {p.name}" if p else "ÖNİZLEME  —  (bir girişe tıklayın)")
+        self.prev_header.setText(f"ÖNİZLEME  —  {pi + 1}. {p.name}{self._page_info(p)}" if p
+                                 else "ÖNİZLEME  —  (bir girişe tıklayın)")
         if self.btn_ftb.isChecked():
             txt = "YAYIN  —  SİYAH EKRAN"
         else:
-            txt = f"YAYIN  —  {li + 1}. {l.name}" if l else "YAYIN  —  boş"
+            txt = f"YAYIN  —  {li + 1}. {l.name}{self._page_info(l)}" if l else "YAYIN  —  boş"
         if self.cb_auto.isChecked():
             txt += "   [otomatik playlist]"
         self.prog_header.setText(txt)
@@ -451,6 +465,8 @@ class MainWindow(QMainWindow):
                 continue
             self.project.items.append(MediaItem(path=os.path.abspath(p), kind=kind,
                                                 duration=self.project.default_duration))
+            if kind == "document":
+                docs.ensure_ready(os.path.abspath(p))
             added += 1
         if added:
             self._rebuild_tiles()
@@ -460,9 +476,11 @@ class MainWindow(QMainWindow):
         return added
 
     def add_dialog(self):
-        exts = " ".join("*" + e for e in sorted(IMAGE_EXT | VIDEO_EXT))
-        files, _ = QFileDialog.getOpenFileNames(self, "Medya Ekle", self.settings.value("last_dir", ""),
-                                                f"Görsel ve Videolar ({exts});;Tüm Dosyalar (*)")
+        exts = " ".join("*" + e for e in sorted(IMAGE_EXT | VIDEO_EXT | DOC_EXT))
+        dexts = " ".join("*" + e for e in sorted(DOC_EXT))
+        files, _ = QFileDialog.getOpenFileNames(
+            self, "Medya Ekle", self.settings.value("last_dir", ""),
+            f"Tüm desteklenenler ({exts});;PDF ve Sunumlar ({dexts});;Tüm Dosyalar (*)")
         if files:
             self.settings.setValue("last_dir", os.path.dirname(files[0]))
             self.add_files(files)
@@ -485,6 +503,9 @@ class MainWindow(QMainWindow):
         if not it:
             return
         self.project.items.remove(it)
+        w = self.pages_windows.pop(item_id, None)
+        if w:
+            w.close()
         if item_id == self.preview_id:
             self.preview_id = None
             self.prev.show(None, "cut")
@@ -552,6 +573,73 @@ class MainWindow(QMainWindow):
             if eng.item is it:
                 eng.refresh_current()
 
+    # ============================================================ PDF / PPTX
+    def _on_doc_ready(self, path):
+        for it in self.project.items:
+            if it.kind == "document" and it.path == path:
+                n = docs.page_count(path)
+                it.page = max(0, min(it.page, n - 1))
+                self._update_tile(it, thumb=True)
+                self._refresh_engines(it)
+                w = self.pages_windows.get(it.id)
+                if w:
+                    w.reload()
+        self._update_headers()
+
+    def _on_doc_failed(self, path, msg):
+        for it in self.project.items:
+            if it.path == path:
+                self._update_tile(it, thumb=True)
+        QMessageBox.warning(self, APP_NAME, f"{os.path.basename(path)} açılamadı.\n\n{msg}")
+
+    def change_page(self, item_id, page):
+        it = self._item(item_id)
+        if not it or it.kind != "document" or not docs.pdf_path_for(it.path):
+            return False
+        n = docs.page_count(it.path)
+        page = max(0, min(page, n - 1))
+        if page == it.page:
+            return False
+        it.page = page
+        self._refresh_engines(it)
+        self._update_tile(it, thumb=True)
+        w = self.pages_windows.get(it.id)
+        if w:
+            w.sync()
+        self._update_headers()
+        self._mark_dirty()
+        if it.id == self.live_id:
+            self._schedule_auto(it)
+        return True
+
+    def open_pages(self, item_id):
+        it = self._item(item_id)
+        if not it or it.kind != "document":
+            return
+        w = self.pages_windows.get(item_id)
+        if w is None:
+            w = PagesWindow(self, it)
+            self.pages_windows[item_id] = w
+        w.show(); w.raise_(); w.activateWindow()
+
+    def step_live(self, d, pages_only=False):
+        """→/←: yayındaki belge varsa önce sayfa değiştir, sayfa bitince sıradaki girişe geç."""
+        it = self._item(self.live_id)
+        if it and it.kind == "document" and self.change_page(it.id, it.page + d):
+            return
+        if pages_only:
+            return
+        if d > 0:
+            self.next_live()
+        else:
+            self.prev_live()
+
+    def _auto_tick(self):
+        it = self._item(self.live_id)
+        if it and it.kind == "document" and self.change_page(it.id, it.page + 1):
+            return
+        self.next_live()
+
     # ============================================================ Önizleme / Yayın
     def on_tile_click(self, item_id):
         if self.project.click_to_live:
@@ -570,6 +658,8 @@ class MainWindow(QMainWindow):
             self.prev.show(it, "cut")
         self._update_tile_states()
         self._update_headers()
+        if it.kind == "document":
+            docs.ensure_ready(it.path)
 
     def transition(self, kind):
         """Önizlemedeki girişi yayına al."""
@@ -693,6 +783,12 @@ class MainWindow(QMainWindow):
         self._loading = False
         self.prog.show(None, "cut")
         self.prev.show(None, "cut")
+        for w in list(self.pages_windows.values()):
+            w.close()
+        self.pages_windows.clear()
+        for it in self.project.items:
+            if it.kind == "document":
+                docs.ensure_ready(it.path)
         self._load_settings_into_ui()
         self._refresh_screens()
         self._rebuild_tiles()
@@ -787,6 +883,7 @@ class MainWindow(QMainWindow):
         if not self._confirm_discard():
             e.ignore()
             return
+        self.output_win.stop()
         self.output_win.close()
         self.prog.show(None, "cut")
         self.prev.show(None, "cut")

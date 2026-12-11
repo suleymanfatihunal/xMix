@@ -6,7 +6,7 @@ Projeyi `.xmix` dosyası olarak kaydedip daha sonra aynen geri açın.
 
 ## ⬇️ İndir
 **[xMix.exe (son sürüm)](../../releases/latest/download/xMix.exe)**: kurulum gerekmez, çift tıklayıp çalıştırın.
-Tüm sürümler: [Releases](../../releases).
+Releases sayfasında her zaman yalnızca en son sürüm durur.
 
 ## Ekran düzeni
 | Sol | Orta | Sağ |
@@ -23,6 +23,11 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
 - **Video kontrolü:** Oynat/duraklat, ±10 sn, başa sar, sürükleyerek ileri-geri sarma, geçen/kalan süre. Önizlemede sardığınız
   noktadan yayına alınır.
 - **Ses:** Girişe göre sessize alma ve ses seviyesi, ana ses seviyesi ve yayın sessiz butonu.
+- **PDF ve PowerPoint (PPTX/PPT/ODP):** Eklenince sayfalarına ayrılır. Yayındayken → / ← veya PageDown / PageUp
+  (sunum kumandası) ile sayfa değişir; son sayfadan sonra sıradaki girişe geçilir. 📄 **Sayfalar** penceresinde tüm
+  sayfalar küçük resim olarak görünür, tıklayarak istediğiniz sayfaya atlarsınız. PPTX için bilgisayarda Microsoft
+  PowerPoint veya LibreOffice kurulu olmalı (PDF için hiçbir şey gerekmez).
+- **Her zaman üstte çıkış:** Tam ekran çıkış Win+D (masaüstünü göster) veya küçültme ile kaybolmaz.
 - **Görsel düzenleme:** Fare ile kırpma, 90° döndürme, çevirme, parlaklık, kontrast, doygunluk, keskinlik (orijinal dosya değişmez).
 - **Ekrana yerleşim:** Sığdır / Doldur / Uzat. **Düz renk** girişleri.
 - **Çıkış ekranı seçimi** ve tam ekran (F11, çıkışta Esc kapatır).
@@ -38,7 +43,8 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
 | Enter | Kes |
 | F / W / S / Z | Fade / Wipe / Kaydır / Zoom |
 | B | Siyah ekran (FTB) aç/kapa |
-| → / ← | Sıradaki / önceki girişi yayına al |
+| → / ← | Sıradaki / önceki girişi yayına al (yayında belge varsa önce sayfa değişir) |
+| PageDown / PageUp | Yayındaki PDF/PPTX'te sonraki / önceki sayfa |
 | K | Yayındaki videoyu duraklat/oynat |
 | M | Yayın sesini kapat/aç |
 | F11 | Tam ekran çıkış |
