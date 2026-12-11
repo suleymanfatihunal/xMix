@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QSplitter, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
 
+from .i18n import tr
 from .model import TRANSITIONS
 from .widgets import ITEM_MIME, make_thumb
 
@@ -26,15 +27,15 @@ class PlaylistWindow(QDialog):
 
         # --- kontrol çubuğu
         top = QHBoxLayout()
-        self.b_start = QPushButton("▶  Başlat"); self.b_start.clicked.connect(lambda: main.pl_start(self._sel_row()))
+        self.b_start = QPushButton(tr("▶  Başlat")); self.b_start.clicked.connect(lambda: main.pl_start(self._sel_row()))
         self.b_start.setStyleSheet("background:#1f6f3a;font-weight:bold;padding:6px 14px;")
-        self.b_stop = QPushButton("■  Durdur"); self.b_stop.clicked.connect(main.pl_stop)
+        self.b_stop = QPushButton(tr("■  Durdur")); self.b_stop.clicked.connect(main.pl_stop)
         self.b_stop.setStyleSheet("background:#8a1c1c;font-weight:bold;padding:6px 14px;")
-        b_prev = QPushButton("⏮ Önceki"); b_prev.clicked.connect(lambda: main.pl_step(-1))
-        b_next = QPushButton("Sonraki ⏭"); b_next.clicked.connect(lambda: main.pl_step(1))
-        self.cb_loop = QCheckBox("Döngü (sona gelince başa dön)")
+        b_prev = QPushButton(tr("⏮ Önceki")); b_prev.clicked.connect(lambda: main.pl_step(-1))
+        b_next = QPushButton(tr("Sonraki ⏭")); b_next.clicked.connect(lambda: main.pl_step(1))
+        self.cb_loop = QCheckBox(tr("Döngü (sona gelince başa dön)"))
         self.cb_loop.toggled.connect(self._opts)
-        self.cb_autostart = QCheckBox("Proje açılınca otomatik başlat")
+        self.cb_autostart = QCheckBox(tr("Proje açılınca otomatik başlat"))
         self.cb_autostart.toggled.connect(self._opts)
         self.status = QLabel()
         f = QFont(); f.setBold(True); self.status.setFont(f)
@@ -44,26 +45,26 @@ class PlaylistWindow(QDialog):
         top.addStretch(1); top.addWidget(self.status)
 
         # --- sol: tüm girişler
-        left = QGroupBox("Tüm girişler")
+        left = QGroupBox(tr("Tüm girişler"))
         lv = QVBoxLayout(left)
         self.inputs = QListWidget()
         self.inputs.setIconSize(ICON)
         self.inputs.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.inputs.itemDoubleClicked.connect(lambda li: self._add_ids([li.data(Qt.UserRole)]))
-        lv.addWidget(QLabel("Seçip “Ekle”ye basın (çift tık = ekle). Ana penceredeki kutucukları\nveya dosyaları bu pencereye sürükleyip de ekleyebilirsiniz."))
+        lv.addWidget(QLabel(tr("Seçip “Ekle”ye basın (çift tık = ekle). Ana penceredeki kutucukları\nveya dosyaları bu pencereye sürükleyip de ekleyebilirsiniz.")))
         lv.addWidget(self.inputs, 1)
         hb = QHBoxLayout()
-        b_add = QPushButton("Seçilenleri ekle  →"); b_add.clicked.connect(self._add_selected)
-        b_all = QPushButton("Tümünü ekle"); b_all.clicked.connect(
+        b_add = QPushButton(tr("Seçilenleri ekle  →")); b_add.clicked.connect(self._add_selected)
+        b_all = QPushButton(tr("Tümünü ekle")); b_all.clicked.connect(
             lambda: self._add_ids([it.id for it in main.project.items]))
         hb.addWidget(b_add, 1); hb.addWidget(b_all)
         lv.addLayout(hb)
 
         # --- sağ: playlist
-        right = QGroupBox("Playlist (yukarıdan aşağı sırayla oynar)")
+        right = QGroupBox(tr("Playlist (yukarıdan aşağı sırayla oynar)"))
         rv = QVBoxLayout(right)
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Giriş", "Tür", "Süre", "Geçiş"])
+        self.table.setHorizontalHeaderLabels([tr("Giriş"), tr("Tür"), tr("Süre"), tr("Geçiş")])
         self.table.setIconSize(ICON)
         self.table.verticalHeader().setDefaultSectionSize(ICON.height() + 8)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -74,15 +75,15 @@ class PlaylistWindow(QDialog):
         for c in (1, 2, 3):
             hh.setSectionResizeMode(c, QHeaderView.ResizeToContents)
         self.table.cellDoubleClicked.connect(lambda r, c: main.pl_start(r) if c in (0, 1) else None)
-        rv.addWidget(QLabel("Çift tık: o öğeden başlat  ·  Süre: görsel/renk için saniye, belge için sayfa başına"))
+        rv.addWidget(QLabel(tr("Çift tık: o öğeden başlat  ·  Süre: görsel/renk için saniye, belge için sayfa başına")))
         rv.addWidget(self.table, 1)
         hb2 = QHBoxLayout()
-        for text, fn in (("▲ Yukarı", lambda: self._move(-1)), ("▼ Aşağı", lambda: self._move(1)),
-                         ("Kaldır", self._remove), ("Temizle", self._clear)):
+        for text, fn in ((tr("▲ Yukarı"), lambda: self._move(-1)), (tr("▼ Aşağı"), lambda: self._move(1)),
+                         (tr("Kaldır"), self._remove), (tr("Temizle"), self._clear)):
             b = QPushButton(text); b.clicked.connect(fn); hb2.addWidget(b)
         hb2.addStretch(1)
-        hb2.addWidget(QLabel("Yeni eklenenlerin süresi:"))
-        self.def_dur = QDoubleSpinBox(); self.def_dur.setRange(0.5, 36000); self.def_dur.setSuffix(" sn")
+        hb2.addWidget(QLabel(tr("Yeni eklenenlerin süresi:")))
+        self.def_dur = QDoubleSpinBox(); self.def_dur.setRange(0.5, 36000); self.def_dur.setSuffix(tr(" sn"))
         self.def_dur.valueChanged.connect(self._opts)
         hb2.addWidget(self.def_dur)
         rv.addLayout(hb2)
@@ -203,20 +204,20 @@ class PlaylistWindow(QDialog):
                 continue
             name = QTableWidgetItem(QIcon(make_thumb(it, ICON)), f"{r + 1}.  {it.name}")
             self.table.setItem(r, 0, name)
-            self.table.setItem(r, 1, QTableWidgetItem(KIND_TR.get(it.kind, it.kind)))
+            self.table.setItem(r, 1, QTableWidgetItem(tr(KIND_TR.get(it.kind, it.kind))))
             if it.kind in ("video", "audio"):
-                lab = QTableWidgetItem(("video" if it.kind == "video" else "ses") + " sonuna kadar"
-                                       + (" (döngü!)" if it.loop else ""))
+                lab = QTableWidgetItem((tr("video sonuna kadar") if it.kind == "video" else tr("ses sonuna kadar"))
+                                       + (tr(" (döngü!)") if it.loop else ""))
                 self.table.setItem(r, 2, lab)
             else:
-                sp = QDoubleSpinBox(); sp.setRange(0.5, 36000); sp.setSuffix(" sn")
+                sp = QDoubleSpinBox(); sp.setRange(0.5, 36000); sp.setSuffix(tr(" sn"))
                 sp.setValue(e["duration"] if e.get("duration") else it.duration)
                 sp.valueChanged.connect(lambda v, e=e: self._set(e, "duration", v))
                 self.table.setCellWidget(r, 2, sp)
             cb = QComboBox()
-            cb.addItem("Hızlı Geçiş (varsayılan)", None)
+            cb.addItem(tr("Hızlı Geçiş (varsayılan)"), None)
             for k, v in TRANSITIONS:
-                cb.addItem(v, k)
+                cb.addItem(tr(v), k)
             cb.setCurrentIndex(max(0, cb.findData(e.get("transition"))))
             cb.currentIndexChanged.connect(lambda _i, e=e, cb=cb: self._set(e, "transition", cb.currentData()))
             self.table.setCellWidget(r, 3, cb)
@@ -248,12 +249,12 @@ class PlaylistWindow(QDialog):
                 it.setBackground(QColor(0, 0, 0, 0))
         n = len(self.pl)
         if not n:
-            self.status.setText("Playlist boş: soldan giriş ekleyin")
+            self.status.setText(tr("Playlist boş: soldan giriş ekleyin"))
         elif m.pl_running:
-            self.status.setText(f"● ÇALIYOR  {playing + 1} / {n}")
+            self.status.setText("● " + tr("ÇALIYOR") + f"  {playing + 1} / {n}")
             self.status.setStyleSheet("color:#4cd964;")
         else:
-            self.status.setText(f"Durduruldu  ({n} öğe)")
+            self.status.setText(tr("Durduruldu  ({n} öğe)").format(n=n))
             self.status.setStyleSheet("color:#bbb;")
         self.b_start.setEnabled(n > 0 and not m.pl_running)
         self.b_stop.setEnabled(m.pl_running)

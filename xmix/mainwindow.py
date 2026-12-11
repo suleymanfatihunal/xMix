@@ -2,17 +2,20 @@
 from __future__ import annotations
 
 import os
+import sys
 
-from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QGuiApplication, QKeySequence, QShortcut
+from PySide6.QtCore import QProcess, QProcessEnvironment, QSettings, Qt, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox, QFileDialog,
                                QHBoxLayout, QLabel, QMainWindow, QMessageBox,
-                               QPushButton, QScrollArea, QSlider, QSpinBox,
+                               QMenu, QPushButton, QScrollArea, QSlider, QSpinBox,
                                QSplitter, QToolButton, QVBoxLayout, QWidget)
 
 from . import APP_NAME, __version__, audio, docs
 from .editor import ImageEditDialog
+from . import i18n
+from .i18n import pick, tr
 from .model import (AUDIO_EXT, DOC_EXT, IMAGE_EXT, PROJECT_EXT, TRANSITIONS, VIDEO_EXT, MediaItem,
                     Project, media_kind)
 from .output import OutputEngine, OutputWindow, SceneView
@@ -46,6 +49,23 @@ veya Playlist penceresine sürükleyin<br>
 <b>📋 Playlist…</b>: girişleri seçip sırala, süre/geçiş ver, Başlat/Durdur<br>
 <b>Ctrl+S / Ctrl+O / Ctrl+N</b>: kaydet / aç / yeni proje"""
 
+SHORTCUT_HELP_EN = """<b>Shortcuts</b><br>
+<b>Click</b>: send to preview &nbsp; <b>Double-click</b>: take live with Quick Transition<br>
+<b>1-9</b>: send that input to preview &nbsp; <b>Ctrl+1-9</b>: take it live directly<br>
+<b>Space</b>: Quick Transition (preview → program)<br>
+<b>Enter</b>: Cut &nbsp; <b>F</b>: Fade &nbsp; <b>W</b>: Wipe &nbsp; <b>S</b>: Slide &nbsp; <b>Z</b>: Zoom<br>
+<b>B</b>: black screen (FTB) on/off<br>
+<b>→ / ←</b>: take the next / previous input live (if a PDF/PPTX is live, its pages come first)<br>
+<b>PageDown / PageUp</b>: next / previous page of the live document (presentation clicker)<br>
+<b>K</b>: pause/play the live video<br>
+<b>F11</b>: fullscreen output on/off<br>
+<b>Audio inputs</b>: 🖼♫ = play with visual (cover art, or black screen) &nbsp; ♫ = audio only (screen unchanged)<br>
+<b>N</b>: pause/resume music &nbsp; <b>M</b>: mute/unmute the live video (music is not affected)<br>
+<b>Drag and drop</b>: drop files anywhere in the window; drag tiles to reorder them
+or drag them into the Playlist window<br>
+<b>📋 Playlist…</b>: pick and order inputs, set duration/transition, Start/Stop<br>
+<b>Ctrl+S / Ctrl+O / Ctrl+N</b>: save / open / new project"""
+
 STYLE = """
 QWidget { font-size: 9pt; }
 QPushButton, QToolButton { background:#3a3a3e; border:1px solid #4a4a50; border-radius:3px; padding:4px 8px; color:#eee; }
@@ -73,7 +93,7 @@ class TileArea(QWidget):
         self.main = main
         self.setAcceptDrops(True)
         self.flow = FlowLayout(self)
-        self.hint = QLabel("Görsel, video, ses, PDF veya PowerPoint dosyalarını pencereye sürükleyip bırakın ya da “+ Medya Ekle”ye tıklayın.")
+        self.hint = QLabel(tr("Görsel, video, ses, PDF veya PowerPoint dosyalarını pencereye sürükleyip bırakın ya da “+ Medya Ekle”ye tıklayın."))
         self.hint.setStyleSheet("color:#888;padding:20px;")
 
     def dragEnterEvent(self, e):
@@ -158,20 +178,24 @@ class MainWindow(QMainWindow):
     def _build_ui(self):
         # --- üst çubuk
         top = QHBoxLayout()
-        for text, fn, tip in (("Yeni", self.new_project, "Ctrl+N"), ("Aç", self.open_dialog, "Ctrl+O"),
-                              ("Kaydet", self.save, "Ctrl+S"), ("Farklı Kaydet", self.save_as, "Ctrl+Shift+S")):
+        for text, fn, tip in ((tr("Yeni"), self.new_project, "Ctrl+N"), (tr("Aç"), self.open_dialog, "Ctrl+O"),
+                              (tr("Kaydet"), self.save, "Ctrl+S"), (tr("Farklı Kaydet"), self.save_as, "Ctrl+Shift+S")):
             b = QPushButton(text); b.setToolTip(tip); b.clicked.connect(fn); b.setFocusPolicy(Qt.NoFocus)
             top.addWidget(b)
         top.addStretch(1)
-        top.addWidget(QLabel("Çıkış ekranı:"))
+        top.addWidget(QLabel(tr("Çıkış ekranı:")))
         self.screen_combo = QComboBox(); self.screen_combo.setMinimumWidth(240)
         self.screen_combo.currentIndexChanged.connect(self._screen_changed)
         top.addWidget(self.screen_combo)
-        self.btn_full = QPushButton("TAM EKRAN (F11)"); self.btn_full.setObjectName("fullscreen")
+        self.btn_full = QPushButton(tr("TAM EKRAN (F11)")); self.btn_full.setObjectName("fullscreen")
         self.btn_full.setCheckable(True); self.btn_full.setFocusPolicy(Qt.NoFocus)
         self.btn_full.toggled.connect(self._toggle_output)
         top.addWidget(self.btn_full)
-        b = QPushButton("?"); b.setToolTip("Kısayollar"); b.clicked.connect(self.about); b.setFocusPolicy(Qt.NoFocus)
+        self.btn_lang = QToolButton(); self.btn_lang.setText("🌐 " + i18n.lang().upper())
+        self.btn_lang.setToolTip("Dil / Language"); self.btn_lang.setFocusPolicy(Qt.NoFocus)
+        self.btn_lang.setPopupMode(QToolButton.InstantPopup)
+        top.addWidget(self.btn_lang)
+        b = QPushButton("?"); b.setToolTip(tr("Kısayollar")); b.clicked.connect(self.about); b.setFocusPolicy(Qt.NoFocus)
         top.addWidget(b)
 
         # --- önizleme
@@ -194,15 +218,15 @@ class MainWindow(QMainWindow):
         self.prog_view.setAcceptDrops(False)
         self.prog_bar = VideoBar(self.prog, on_page=self.change_page, on_pages=self.open_pages)
         audio = QHBoxLayout()
-        self.btn_mute = QToolButton(); self.btn_mute.setText("🔊 Video sesi"); self.btn_mute.setCheckable(True)
-        self.btn_mute.setToolTip("Yayındaki videonun sesini kapat/aç (M). Arka plan müziği etkilenmez."); self.btn_mute.setFocusPolicy(Qt.NoFocus)
+        self.btn_mute = QToolButton(); self.btn_mute.setText(tr("🔊 Video sesi")); self.btn_mute.setCheckable(True)
+        self.btn_mute.setToolTip(tr("Yayındaki videonun sesini kapat/aç (M). Arka plan müziği etkilenmez.")); self.btn_mute.setFocusPolicy(Qt.NoFocus)
         self.btn_mute.toggled.connect(self._master_mute)
         self.vol = QSlider(Qt.Horizontal); self.vol.setRange(0, 100); self.vol.setMaximumWidth(160)
-        self.vol.setToolTip("Yayındaki videonun ses seviyesi"); self.vol.valueChanged.connect(self._master_volume)
+        self.vol.setToolTip(tr("Yayındaki videonun ses seviyesi")); self.vol.valueChanged.connect(self._master_volume)
         self.vol_lbl = QLabel("100%"); self.vol_lbl.setMinimumWidth(36)
         self.btn_pl_open = QPushButton("📋 Playlist…"); self.btn_pl_open.clicked.connect(self.open_playlist)
-        self.btn_pl_open.setToolTip("Playlist sayfasını aç: girişleri seç, sırala, süre ve geçiş ayarla")
-        self.btn_pl_run = QPushButton("▶ Playlist başlat"); self.btn_pl_run.clicked.connect(self.pl_toggle)
+        self.btn_pl_open.setToolTip(tr("Playlist sayfasını aç: girişleri seç, sırala, süre ve geçiş ayarla"))
+        self.btn_pl_run = QPushButton(tr("▶ Playlist başlat")); self.btn_pl_run.clicked.connect(self.pl_toggle)
         self.pl_status = QLabel("")
         for w in (self.btn_mute, self.vol, self.vol_lbl):
             audio.addWidget(w)
@@ -220,22 +244,22 @@ class MainWindow(QMainWindow):
         self.quick_combo = QComboBox()
         for k, v in TRANSITIONS:
             if k != "cut":
-                self.quick_combo.addItem(v, k)
-        self.quick_combo.setToolTip("Hızlı Geçiş türü"); self.quick_combo.currentIndexChanged.connect(self._opt_changed)
-        self.btn_quick = QPushButton("HIZLI GEÇİŞ\n(Space)"); self.btn_quick.setObjectName("quick")
+                self.quick_combo.addItem(tr(v), k)
+        self.quick_combo.setToolTip(tr("Hızlı Geçiş türü")); self.quick_combo.currentIndexChanged.connect(self._opt_changed)
+        self.btn_quick = QPushButton(tr("HIZLI GEÇİŞ\n(Space)")); self.btn_quick.setObjectName("quick")
         self.btn_quick.clicked.connect(lambda: self.transition(None))
-        mid.addWidget(QLabel("Hızlı Geçiş türü:")); mid.addWidget(self.quick_combo); mid.addWidget(self.btn_quick)
+        mid.addWidget(QLabel(tr("Hızlı Geçiş türü:"))); mid.addWidget(self.quick_combo); mid.addWidget(self.btn_quick)
         mid.addSpacing(6)
         for label, kind, key in TRANSITION_BUTTONS:
-            b = QPushButton(f"{label}  ({'Enter' if key == 'Return' else key})"); b.setObjectName("trans")
+            b = QPushButton(f"{tr(label)}  ({'Enter' if key == 'Return' else key})"); b.setObjectName("trans")
             b.clicked.connect(lambda _=False, k=kind: self.transition(k))
             mid.addWidget(b)
         mid.addSpacing(6)
-        self.btn_ftb = QPushButton("SİYAH / FTB  (B)"); self.btn_ftb.setObjectName("ftb"); self.btn_ftb.setCheckable(True)
+        self.btn_ftb = QPushButton(tr("SİYAH / FTB  (B)")); self.btn_ftb.setObjectName("ftb"); self.btn_ftb.setCheckable(True)
         self.btn_ftb.clicked.connect(lambda: self._apply_ftb())
         mid.addWidget(self.btn_ftb)
         mid.addSpacing(6)
-        mid.addWidget(QLabel("Geçiş süresi:"))
+        mid.addWidget(QLabel(tr("Geçiş süresi:")))
         self.trans_ms = QSpinBox(); self.trans_ms.setRange(0, 10000); self.trans_ms.setSingleStep(100); self.trans_ms.setSuffix(" ms")
         self.trans_ms.valueChanged.connect(self._opt_changed)
         mid.addWidget(self.trans_ms)
@@ -255,11 +279,11 @@ class MainWindow(QMainWindow):
 
         # --- alt: girişler
         bar = QHBoxLayout()
-        for text, fn in (("+ Medya Ekle", self.add_dialog), ("+ Klasör", self.add_folder), ("+ Renk", self.add_color)):
+        for text, fn in ((tr("+ Medya Ekle"), self.add_dialog), (tr("+ Klasör"), self.add_folder), (tr("+ Renk"), self.add_color)):
             b = QPushButton(text); b.clicked.connect(fn); b.setFocusPolicy(Qt.NoFocus); bar.addWidget(b)
         bar.addStretch(1)
-        self.cb_click_live = QCheckBox("Tek tıkla doğrudan yayına al")
-        self.cb_click_live.setToolTip("Açıkken kutucuğa tek tıklamak önizlemeyi atlayıp Hızlı Geçiş ile yayına alır")
+        self.cb_click_live = QCheckBox(tr("Tek tıkla doğrudan yayına al"))
+        self.cb_click_live.setToolTip(tr("Açıkken kutucuğa tek tıklamak önizlemeyi atlayıp Hızlı Geçiş ile yayına alır"))
         self.cb_click_live.toggled.connect(self._opt_changed)
         bar.addWidget(self.cb_click_live)
         self.tile_area = TileArea(self)
@@ -276,29 +300,36 @@ class MainWindow(QMainWindow):
         self._update_headers()
 
     def _build_menus(self):
-        m = self.menuBar().addMenu("&Dosya")
+        m = self.menuBar().addMenu(tr("&Dosya"))
 
         def act(menu, text, fn, key=None):
             a = QAction(text, self); a.triggered.connect(fn)
             if key:
                 a.setShortcut(QKeySequence(key))
             menu.addAction(a); return a
-        act(m, "Yeni Proje", self.new_project, QKeySequence.New)
-        act(m, "Proje Aç…", self.open_dialog, QKeySequence.Open)
-        self.recent_menu = m.addMenu("Son Projeler")
+        act(m, tr("Yeni Proje"), self.new_project, QKeySequence.New)
+        act(m, tr("Proje Aç…"), self.open_dialog, QKeySequence.Open)
+        self.recent_menu = m.addMenu(tr("Son Projeler"))
         self.recent_menu.aboutToShow.connect(self._fill_recent)
-        act(m, "Kaydet", self.save, QKeySequence.Save)
-        act(m, "Farklı Kaydet…", self.save_as, QKeySequence("Ctrl+Shift+S"))
+        act(m, tr("Kaydet"), self.save, QKeySequence.Save)
+        act(m, tr("Farklı Kaydet…"), self.save_as, QKeySequence("Ctrl+Shift+S"))
         m.addSeparator()
-        act(m, "Çıkış", self.close, QKeySequence("Ctrl+Q"))
-        mm = self.menuBar().addMenu("&Girişler")
-        act(mm, "Medya Ekle…", self.add_dialog, QKeySequence("Ctrl+I"))
-        act(mm, "Klasör Ekle…", self.add_folder)
-        act(mm, "Düz Renk Ekle…", self.add_color)
-        act(mm, "Önizlemedeki görseli düzenle…", lambda: self.edit_image(self.preview_id), QKeySequence("Ctrl+E"))
-        act(mm, "Önizlemedeki girişi kaldır", lambda: self.remove_item(self.preview_id))
-        hm = self.menuBar().addMenu("&Yardım")
-        act(hm, "Kısayollar / Hakkında", self.about)
+        act(m, tr("Çıkış"), self.close, QKeySequence("Ctrl+Q"))
+        mm = self.menuBar().addMenu(tr("&Girişler"))
+        act(mm, tr("Medya Ekle…"), self.add_dialog, QKeySequence("Ctrl+I"))
+        act(mm, tr("Klasör Ekle…"), self.add_folder)
+        act(mm, tr("Düz Renk Ekle…"), self.add_color)
+        act(mm, tr("Önizlemedeki görseli düzenle…"), lambda: self.edit_image(self.preview_id), QKeySequence("Ctrl+E"))
+        act(mm, tr("Önizlemedeki girişi kaldır"), lambda: self.remove_item(self.preview_id))
+        lm = self.menuBar().addMenu("🌐 Dil / Language")
+        group = QActionGroup(self)
+        for code, label in i18n.LANGUAGES:
+            a = lm.addAction(label); a.setCheckable(True); a.setChecked(code == i18n.lang())
+            a.triggered.connect(lambda _=False, c=code: self.set_language(c))
+            group.addAction(a)
+        self.btn_lang.setMenu(lm)
+        hm = self.menuBar().addMenu(tr("&Yardım"))
+        act(hm, tr("Kısayollar / Hakkında"), self.about)
 
     def _build_shortcuts(self):
         def sc(key, fn):
@@ -334,7 +365,7 @@ class MainWindow(QMainWindow):
         self.btn_mute.setChecked(p.master_muted)
         self.cb_click_live.setChecked(p.click_to_live)
         self.music_bar.set_volume(p.music_volume, p.music_muted)
-        self.btn_mute.setText("🔇 Video sessiz" if p.master_muted else "🔊 Video sesi")
+        self.btn_mute.setText(tr("🔇 Video sessiz") if p.master_muted else tr("🔊 Video sesi"))
         self._loading = False
         self._apply_master()
 
@@ -355,7 +386,7 @@ class MainWindow(QMainWindow):
         self._apply_master()
 
     def _master_mute(self, on):
-        self.btn_mute.setText("🔇 Video sessiz" if on else "🔊 Video sesi")
+        self.btn_mute.setText(tr("🔇 Video sessiz") if on else tr("🔊 Video sesi"))
         if not self._loading:
             self.project.master_muted = on
             self._mark_dirty()
@@ -401,7 +432,7 @@ class MainWindow(QMainWindow):
         self.screen_combo.clear()
         for i, s in enumerate(screens):
             g = s.geometry()
-            primary = " (ana ekran)" if s == QGuiApplication.primaryScreen() else ""
+            primary = tr(" (ana ekran)") if s == QGuiApplication.primaryScreen() else ""
             self.screen_combo.addItem(f"{i + 1}: {s.name()} {g.width()}x{g.height()}{primary}")
         want = min(self.project.output_screen, len(screens) - 1)
         self.screen_combo.setCurrentIndex(max(0, want))
@@ -431,7 +462,7 @@ class MainWindow(QMainWindow):
     def _toggle_output(self, on):
         if on:
             if self._screen() == self.screen() and len(QGuiApplication.screens()) > 1:
-                self.statusBar().showMessage("Uyarı: çıkış, kontrol penceresiyle aynı ekranda. Kapatmak için Esc.", 6000)
+                self.statusBar().showMessage(tr("Uyarı: çıkış, kontrol penceresiyle aynı ekranda. Kapatmak için Esc."), 6000)
             self.output_win.show_on(self._screen())
             self.activateWindow()
         else:
@@ -494,18 +525,18 @@ class MainWindow(QMainWindow):
     def _page_info(self, it):
         if it and it.kind == "document":
             n = docs.page_count(it.path) if docs.pdf_path_for(it.path) else 0
-            return f"  [sayfa {it.page + 1}/{n}]" if n else "  [hazırlanıyor…]"
+            return tr("  [sayfa {page}/{total}]").format(page=it.page + 1, total=n) if n else tr("  [hazırlanıyor…]")
         return ""
 
     def _update_headers(self):
         p, l = self._item(self.preview_id), self._item(self.live_id)
         pi, li = self._index(self.preview_id), self._index(self.live_id)
-        self.prev_header.setText(f"ÖNİZLEME  —  {pi + 1}. {p.name}{self._page_info(p)}" if p
-                                 else "ÖNİZLEME  —  (bir girişe tıklayın)")
+        self.prev_header.setText(tr("ÖNİZLEME") + f"  —  {pi + 1}. {p.name}{self._page_info(p)}" if p
+                                 else tr("ÖNİZLEME  —  (bir girişe tıklayın)"))
         if self.btn_ftb.isChecked():
-            txt = "YAYIN  —  SİYAH EKRAN"
+            txt = tr("YAYIN  —  SİYAH EKRAN")
         else:
-            txt = f"YAYIN  —  {li + 1}. {l.name}{self._page_info(l)}" if l else "YAYIN  —  boş"
+            txt = tr("YAYIN") + f"  —  {li + 1}. {l.name}{self._page_info(l)}" if l else tr("YAYIN  —  boş")
         if self.pl_running:
             txt += f"   [PLAYLIST {self.pl_pos + 1}/{len(self.project.playlist)}]"
         self.prog_header.setText(txt)
@@ -539,21 +570,22 @@ class MainWindow(QMainWindow):
         dexts = " ".join("*" + e for e in sorted(DOC_EXT))
         aexts = " ".join("*" + e for e in sorted(AUDIO_EXT))
         files, _ = QFileDialog.getOpenFileNames(
-            self, "Medya Ekle", self.settings.value("last_dir", ""),
-            f"Tüm desteklenenler ({exts});;Ses / Müzik ({aexts});;PDF ve Sunumlar ({dexts});;Tüm Dosyalar (*)")
+            self, tr("Medya Ekle"), self.settings.value("last_dir", ""),
+            tr("Tüm desteklenenler ({exts});;Ses / Müzik ({aexts});;PDF ve Sunumlar ({dexts});;Tüm Dosyalar (*)")
+            .format(exts=exts, aexts=aexts, dexts=dexts))
         if files:
             self.settings.setValue("last_dir", os.path.dirname(files[0]))
             self.add_files(files)
 
     def add_folder(self):
-        d = QFileDialog.getExistingDirectory(self, "Klasör Ekle", self.settings.value("last_dir", ""))
+        d = QFileDialog.getExistingDirectory(self, tr("Klasör Ekle"), self.settings.value("last_dir", ""))
         if d:
             self.add_files([d])
 
     def add_color(self):
-        c = QColorDialog.getColor(QColor("black"), self, "Düz Renk Seç")
+        c = QColorDialog.getColor(QColor("black"), self, tr("Düz Renk Seç"))
         if c.isValid():
-            self.project.items.append(MediaItem(path="", kind="color", name=f"Renk {c.name()}",
+            self.project.items.append(MediaItem(path="", kind="color", name=tr("Renk") + f" {c.name()}",
                                                 color=c.name(), duration=self.project.default_duration))
             self._rebuild_tiles()
             self._mark_dirty()
@@ -611,10 +643,10 @@ class MainWindow(QMainWindow):
         if not it or it.kind != "audio":
             return
         if not it.exists:
-            self.statusBar().showMessage(f"Dosya bulunamadı: {it.path}", 5000)
+            self.statusBar().showMessage(tr("Dosya bulunamadı: {path}").format(path=it.path), 5000)
             return
         self.music.play(it)
-        self.statusBar().showMessage(f"♫ Sadece ses yayında (ekran değişmedi): {it.name}", 4000)
+        self.statusBar().showMessage(tr("♫ Sadece ses yayında (ekran değişmedi): {name}").format(name=it.name), 4000)
 
     def _on_cover_ready(self, path):
         for it in self.project.items:
@@ -670,7 +702,7 @@ class MainWindow(QMainWindow):
         if not it or it.kind != "image":
             return
         if not it.exists:
-            QMessageBox.warning(self, APP_NAME, "Dosya bulunamadı:\n" + it.path)
+            QMessageBox.warning(self, APP_NAME, tr("Dosya bulunamadı:") + "\n" + it.path)
             return
         dlg = ImageEditDialog(it.path, it.edits, self)
         if dlg.exec():
@@ -701,7 +733,7 @@ class MainWindow(QMainWindow):
         for it in self.project.items:
             if it.path == path:
                 self._update_tile(it, thumb=True)
-        QMessageBox.warning(self, APP_NAME, f"{os.path.basename(path)} açılamadı.\n\n{msg}")
+        QMessageBox.warning(self, APP_NAME, tr("{name} açılamadı.").format(name=os.path.basename(path)) + f"\n\n{msg}")
 
     def change_page(self, item_id, page):
         it = self._item(item_id)
@@ -765,13 +797,13 @@ class MainWindow(QMainWindow):
     def _pl_ui(self):
         n = len(self.project.playlist)
         if self.pl_running:
-            self.btn_pl_run.setText("■ Playlist durdur")
+            self.btn_pl_run.setText(tr("■ Playlist durdur"))
             self.btn_pl_run.setStyleSheet("background:#8a1c1c;")
-            self.pl_status.setText(f"<span style='color:#4cd964'>● çalıyor {self.pl_pos + 1}/{n}</span>")
+            self.pl_status.setText("<span style='color:#4cd964'>● " + tr("çalıyor") + f" {self.pl_pos + 1}/{n}</span>")
         else:
-            self.btn_pl_run.setText("▶ Playlist başlat")
+            self.btn_pl_run.setText(tr("▶ Playlist başlat"))
             self.btn_pl_run.setStyleSheet("")
-            self.pl_status.setText(f"{n} öğe" if n else "boş")
+            self.pl_status.setText(tr("{n} öğe").format(n=n) if n else tr("boş"))
         if self.playlist_win is not None:
             self.playlist_win.sync()
         self._update_headers()
@@ -785,7 +817,7 @@ class MainWindow(QMainWindow):
     def pl_start(self, pos=None):
         pl = self.project.playlist
         if not pl:
-            self.statusBar().showMessage("Playlist boş. Playlist sayfasından giriş ekleyin.", 4000)
+            self.statusBar().showMessage(tr("Playlist boş. Playlist sayfasından giriş ekleyin."), 4000)
             self.open_playlist()
             return
         if pos is None:
@@ -815,7 +847,7 @@ class MainWindow(QMainWindow):
         for _ in range(n):
             if pos >= n or pos < 0:
                 if not self.project.loop_playlist:
-                    self.statusBar().showMessage("Playlist bitti.", 4000)
+                    self.statusBar().showMessage(tr("Playlist bitti."), 4000)
                     return False
                 pos %= n
             e = pl[pos]
@@ -862,7 +894,7 @@ class MainWindow(QMainWindow):
     def transition(self, kind):
         """Önizlemedeki girişi yayına al."""
         if self.preview_id is None:
-            self.statusBar().showMessage("Önce bir girişe tıklayıp önizlemeye alın.", 3000)
+            self.statusBar().showMessage(tr("Önce bir girişe tıklayıp önizlemeye alın."), 3000)
             return
         start = 0
         if self.prev.item and self.prev.item.id == self.preview_id and self.prev.player:
@@ -880,9 +912,9 @@ class MainWindow(QMainWindow):
                 self.pl_pos = ids.index(item_id)
             else:
                 self.pl_stop()
-                self.statusBar().showMessage("Playlist durduruldu (playlist dışı bir giriş yayına alındı).", 4000)
+                self.statusBar().showMessage(tr("Playlist durduruldu (playlist dışı bir giriş yayına alındı)."), 4000)
         if not it.exists:
-            self.statusBar().showMessage(f"Dosya bulunamadı: {it.path}", 5000)
+            self.statusBar().showMessage(tr("Dosya bulunamadı: {path}").format(path=it.path), 5000)
             return
         kind = kind or self.project.default_transition
         self.adv_timer.stop()
@@ -990,14 +1022,18 @@ class MainWindow(QMainWindow):
         self._update_headers()
 
     def _update_title(self):
-        name = os.path.basename(self.path) if self.path else "Adsız proje"
+        name = os.path.basename(self.path) if self.path else tr("Adsız proje")
         self.setWindowTitle(f"{'*' if self.dirty else ''}{name} - {APP_NAME} {__version__}")
 
     def _confirm_discard(self) -> bool:
         if not self.dirty:
             return True
-        r = QMessageBox.question(self, APP_NAME, "Projede kaydedilmemiş değişiklikler var. Kaydedilsin mi?",
-                                 QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
+        box = QMessageBox(QMessageBox.Question, APP_NAME, tr("Projede kaydedilmemiş değişiklikler var. Kaydedilsin mi?"),
+                          QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, self)
+        box.button(QMessageBox.Save).setText(tr("Kaydet"))
+        box.button(QMessageBox.Discard).setText(tr("Kaydetme"))
+        box.button(QMessageBox.Cancel).setText(tr("İptal"))
+        r = box.exec()
         if r == QMessageBox.Save:
             return self.save()
         return r == QMessageBox.Discard
@@ -1045,8 +1081,8 @@ class MainWindow(QMainWindow):
     def open_dialog(self):
         if not self._confirm_discard():
             return
-        f, _ = QFileDialog.getOpenFileName(self, "Proje Aç", self.settings.value("last_proj_dir", ""),
-                                           f"xMix Projesi (*{PROJECT_EXT})")
+        f, _ = QFileDialog.getOpenFileName(self, tr("Proje Aç"), self.settings.value("last_proj_dir", ""),
+                                           tr("xMix Projesi") + f" (*{PROJECT_EXT})")
         if f:
             self.open_project(f, ask=False)
 
@@ -1056,7 +1092,7 @@ class MainWindow(QMainWindow):
         try:
             self.project = Project.load(path)
         except Exception as e:
-            QMessageBox.critical(self, APP_NAME, f"Proje açılamadı:\n{e}")
+            QMessageBox.critical(self, APP_NAME, tr("Proje açılamadı:") + f"\n{e}")
             return
         self.path = os.path.abspath(path)
         self.settings.setValue("last_proj_dir", os.path.dirname(self.path))
@@ -1066,8 +1102,8 @@ class MainWindow(QMainWindow):
         self._update_title()
         missing = [it.path for it in self.project.items if not it.exists]
         if missing:
-            QMessageBox.warning(self, APP_NAME, "Bazı medya dosyaları bulunamadı:\n\n" + "\n".join(missing[:15]))
-        self.statusBar().showMessage(f"Proje açıldı: {self.path}", 5000)
+            QMessageBox.warning(self, APP_NAME, tr("Bazı medya dosyaları bulunamadı:\n\n") + "\n".join(missing[:15]))
+        self.statusBar().showMessage(tr("Proje açıldı: {path}").format(path=self.path), 5000)
 
     def save(self) -> bool:
         if not self.path:
@@ -1075,17 +1111,17 @@ class MainWindow(QMainWindow):
         try:
             self.project.save(self.path)
         except Exception as e:
-            QMessageBox.critical(self, APP_NAME, f"Kaydedilemedi:\n{e}")
+            QMessageBox.critical(self, APP_NAME, tr("Kaydedilemedi:") + f"\n{e}")
             return False
         self.dirty = False
         self._add_recent(self.path)
         self._update_title()
-        self.statusBar().showMessage(f"Kaydedildi: {self.path}", 4000)
+        self.statusBar().showMessage(tr("Kaydedildi: {path}").format(path=self.path), 4000)
         return True
 
     def save_as(self) -> bool:
-        start = self.path or os.path.join(self.settings.value("last_proj_dir", ""), "proje" + PROJECT_EXT)
-        f, _ = QFileDialog.getSaveFileName(self, "Projeyi Kaydet", start, f"xMix Projesi (*{PROJECT_EXT})")
+        start = self.path or os.path.join(self.settings.value("last_proj_dir", ""), tr("proje") + PROJECT_EXT)
+        f, _ = QFileDialog.getSaveFileName(self, tr("Projeyi Kaydet"), start, tr("xMix Projesi") + f" (*{PROJECT_EXT})")
         if not f:
             return False
         if not f.lower().endswith(PROJECT_EXT):
@@ -1109,11 +1145,53 @@ class MainWindow(QMainWindow):
             a = self.recent_menu.addAction(p)
             a.triggered.connect(lambda _=False, p=p: self.open_project(p))
         if not rec:
-            self.recent_menu.addAction("(boş)").setEnabled(False)
+            self.recent_menu.addAction(tr("(boş)")).setEnabled(False)
 
     def about(self):
         QMessageBox.information(self, APP_NAME,
-                                f"<b>{APP_NAME} {__version__}</b> – açık kaynak yansıtma programı<br><br>{SHORTCUT_HELP}")
+                                f"<b>{APP_NAME} {__version__}</b> – {tr('açık kaynak yansıtma programı')}<br><br>{pick(SHORTCUT_HELP, SHORTCUT_HELP_EN)}")
+
+    # ============================================================ Dil
+    def set_language(self, code):
+        """Dil tercihini kaydet ve isterse programı yeni dille yeniden başlat."""
+        if code == i18n.lang():
+            return
+        i18n.set_lang(code)
+        t = lambda s: i18n.translate(s, code)  # noqa: E731  (soru yeni dilde sorulur)
+        box = QMessageBox(QMessageBox.Question, APP_NAME,
+                          t("Dil değiştirildi. Yeni dilin uygulanması için xMix yeniden başlatılsın mı?"), parent=self)
+        b_now = box.addButton(t("Şimdi yeniden başlat"), QMessageBox.AcceptRole)
+        box.addButton(t("Sonra"), QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is not b_now:
+            self.statusBar().showMessage(t("Yeni dil, xMix bir sonraki açılışında uygulanacak."), 6000)
+            return
+        if not self._confirm_discard():
+            return
+        self.restart_app()
+
+    def restart_app(self):
+        if getattr(sys, "frozen", False):
+            program, args = sys.executable, []
+        else:
+            program, args = sys.executable, [os.path.abspath(sys.argv[0])]
+        if self.path and os.path.exists(self.path):
+            args.append(self.path)
+        proc = QProcess()
+        proc.setProgram(program)
+        proc.setArguments(args)
+        env = QProcessEnvironment.systemEnvironment()
+        # PyInstaller tek dosya: yeni süreç kendi geçici klasörünü açsın (eskisi kapanınca silinir)
+        env.insert("PYINSTALLER_RESET_ENVIRONMENT", "1")
+        proc.setProcessEnvironment(env)
+        ok = proc.startDetached()
+        ok = ok[0] if isinstance(ok, tuple) else ok
+        if not ok:
+            QMessageBox.warning(self, APP_NAME, tr("xMix yeniden başlatılamadı. Lütfen programı kapatıp yeniden açın."))
+            return
+        self.dirty = False
+        self.close()
+        QApplication.quit()
 
     def closeEvent(self, e):
         if not self._confirm_discard():

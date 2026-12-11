@@ -20,6 +20,8 @@ from PySide6.QtCore import QObject, QSize, QStandardPaths, Signal
 from PySide6.QtGui import QImage
 from PySide6.QtPdf import QPdfDocument
 
+from .i18n import tr
+
 PDF_EXT = {".pdf"}
 SLIDE_EXT = {".pptx", ".ppt", ".pps", ".ppsx", ".potx", ".pptm", ".ppsm", ".odp", ".key"}
 DOC_EXT = PDF_EXT | SLIDE_EXT
@@ -90,7 +92,7 @@ def _convert_worker(path: str):
         out = _cached_pdf_path(path)
         _convert(path, out)
         if not os.path.exists(out):
-            raise RuntimeError("Dönüştürme çıktı üretmedi.")
+            raise RuntimeError(tr("Dönüştürme çıktı üretmedi."))
         with _lock:
             _converting.discard(path)
         notifier.ready.emit(path)
@@ -149,7 +151,7 @@ def _convert(src: str, out: str):
             if os.path.exists(produced):
                 shutil.move(produced, out)
                 return
-            errors.append("LibreOffice dönüştüremedi.")
+            errors.append(tr("LibreOffice dönüştüremedi."))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     # Yerleşik okuyucu: hiçbir program gerektirmez (PPTX ailesi)
@@ -161,9 +163,9 @@ def _convert(src: str, out: str):
             os.replace(tmp_out, out)
             return
         except Exception as e:  # noqa: BLE001
-            errors.append(f"Yerleşik okuyucu: {e}")
-    raise RuntimeError("Sunum açılamadı. Eski .ppt / .odp / .key dosyaları için PowerPoint veya LibreOffice "
-                       "gerekir; ya da dosyayı PowerPoint'te .pptx veya PDF olarak kaydedip ekleyin.\n"
+            errors.append(tr("Yerleşik okuyucu") + f": {e}")
+    raise RuntimeError(tr("Sunum açılamadı. Eski .ppt / .odp / .key dosyaları için PowerPoint veya LibreOffice "
+                       "gerekir; ya da dosyayı PowerPoint'te .pptx veya PDF olarak kaydedip ekleyin.\n")
                        + "\n".join(errors))
 
 
@@ -190,7 +192,7 @@ def document(path: str) -> QPdfDocument | None:
         doc = QPdfDocument()
         doc.load(pdf)
         if doc.status() != QPdfDocument.Status.Ready:
-            _errors[path] = "PDF açılamadı (bozuk veya şifreli olabilir)."
+            _errors[path] = tr("PDF açılamadı (bozuk veya şifreli olabilir).")
             return None
         _docs[pdf] = doc
     return doc

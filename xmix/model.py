@@ -6,6 +6,8 @@ import os
 import uuid
 from dataclasses import dataclass, field, asdict
 
+from .i18n import tr
+
 PROJECT_EXT = ".xmix"
 FORMAT_VERSION = 1
 
@@ -95,7 +97,7 @@ class MediaItem:
 
     def __post_init__(self):
         if not self.name:
-            self.name = os.path.basename(self.path) if self.path else "Renk"
+            self.name = os.path.basename(self.path) if self.path else tr("Renk")
 
     def to_dict(self, project_dir: str | None) -> dict:
         d = asdict(self)
@@ -180,7 +182,7 @@ class Project:
         with open(project_path, "r", encoding="utf-8") as f:
             data = json.load(f)
         if data.get("app") != "xMix":
-            raise ValueError("Bu dosya bir xMix proje dosyası değil.")
+            raise ValueError(tr("Bu dosya bir xMix proje dosyası değil."))
         pdir = os.path.dirname(os.path.abspath(project_path))
         p = cls()
         for k, v in (data.get("settings") or {}).items():

@@ -33,6 +33,12 @@ jobs:
             **xMix.exe** dosyasını indirip çift tıklayarak çalıştırın, kurulum gerekmez.
 
             Görsel, video, ses, PDF ve PowerPoint dosyalarını ikinci ekrana tam ekran yansıtma programı.
+            Arayüz Türkçe ve İngilizce (🌐 Dil / Language menüsü).
+
+            ---
+
+            Download **xMix.exe** and double-click to run, no installation needed.
+            Free projector / second-screen app for images, video, audio, PDF and PowerPoint. Interface in English and Turkish.
           files: dist/xMix.exe
           make_latest: true
       - name: Eski çalışma kayıtlarını temizle

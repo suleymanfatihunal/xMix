@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QDoubleSpin
                                QPushButton, QSlider, QVBoxLayout, QWidget)
 
 from . import imageproc
+from .i18n import tr
 from .model import ImageEdits
 
 PREVIEW_SIDE = 1400
@@ -95,7 +96,7 @@ class CropView(QWidget):
 class ImageEditDialog(QDialog):
     def __init__(self, path: str, edits: ImageEdits, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Görsel Düzenle")
+        self.setWindowTitle(tr("Görsel Düzenle"))
         self.resize(1100, 680)
         self.edits = copy.deepcopy(edits)
         try:
@@ -108,21 +109,21 @@ class ImageEditDialog(QDialog):
 
         side = QVBoxLayout()
         # Döndür / çevir
-        g1 = QGroupBox("Döndür / Çevir")
+        g1 = QGroupBox(tr("Döndür / Çevir"))
         h = QHBoxLayout(g1)
         b_l = QPushButton("⟲ 90°"); b_l.clicked.connect(lambda: self._rotate(-90))
         b_r = QPushButton("⟳ 90°"); b_r.clicked.connect(lambda: self._rotate(90))
-        self.cb_h = QCheckBox("Yatay çevir"); self.cb_v = QCheckBox("Dikey çevir")
+        self.cb_h = QCheckBox(tr("Yatay çevir")); self.cb_v = QCheckBox(tr("Dikey çevir"))
         for w in (b_l, b_r, self.cb_h, self.cb_v):
             h.addWidget(w)
         self.cb_h.toggled.connect(self._changed); self.cb_v.toggled.connect(self._changed)
         side.addWidget(g1)
 
         # Kırpma
-        g2 = QGroupBox("Kırpma (%)  -  önizlemede fareyle sürükleyin, çift tık sıfırlar")
+        g2 = QGroupBox(tr("Kırpma (%)  -  önizlemede fareyle sürükleyin, çift tık sıfırlar"))
         f2 = QFormLayout(g2)
         self.crop_spins = []
-        for label in ("Sol", "Üst", "Sağ", "Alt"):
+        for label in (tr("Sol"), tr("Üst"), tr("Sağ"), tr("Alt")):
             s = QDoubleSpinBox(); s.setRange(0, 95); s.setDecimals(1); s.setSuffix(" %")
             s.valueChanged.connect(self._crop_from_spins)
             f2.addRow(label, s)
@@ -130,11 +131,11 @@ class ImageEditDialog(QDialog):
         side.addWidget(g2)
 
         # Renk
-        g3 = QGroupBox("Renk ve Ton")
+        g3 = QGroupBox(tr("Renk ve Ton"))
         f3 = QFormLayout(g3)
         self.sliders = {}
-        for key, label in (("brightness", "Parlaklık"), ("contrast", "Kontrast"),
-                           ("saturation", "Doygunluk"), ("sharpness", "Keskinlik")):
+        for key, label in (("brightness", tr("Parlaklık")), ("contrast", tr("Kontrast")),
+                           ("saturation", tr("Doygunluk")), ("sharpness", tr("Keskinlik"))):
             row = QHBoxLayout()
             sl = QSlider(Qt.Horizontal); sl.setRange(0, 200)
             val = QLabel("100%"); val.setMinimumWidth(42)
@@ -146,12 +147,12 @@ class ImageEditDialog(QDialog):
             self.sliders[key] = sl
         side.addWidget(g3)
 
-        reset = QPushButton("Tümünü Sıfırla"); reset.clicked.connect(self._reset)
+        reset = QPushButton(tr("Tümünü Sıfırla")); reset.clicked.connect(self._reset)
         side.addWidget(reset)
         side.addStretch(1)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.button(QDialogButtonBox.Ok).setText("Uygula")
-        bb.button(QDialogButtonBox.Cancel).setText("İptal")
+        bb.button(QDialogButtonBox.Ok).setText(tr("Uygula"))
+        bb.button(QDialogButtonBox.Cancel).setText(tr("İptal"))
         bb.accepted.connect(self.accept); bb.rejected.connect(self.reject)
         side.addWidget(bb)
 

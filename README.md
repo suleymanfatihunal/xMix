@@ -2,6 +2,7 @@
   <img src="assets/xmix.png" width="110" alt="xMix logo">
 </p>
 <h1 align="center">xMix</h1>
+<p align="center"><b>🇹🇷 Türkçe</b> &nbsp;·&nbsp; <a href="README.en.md">🇬🇧 English</a></p>
 <p align="center">
   <b>Ücretsiz ve açık kaynak projeksiyon / ikinci ekran yansıtma programı</b><br>
   Görsel, video, ses, PDF ve PowerPoint dosyalarını tek tıkla ikinci monitöre veya projeksiyona tam ekran yansıtın.
@@ -13,6 +14,7 @@
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows" alt="Windows 10 / 11">
   <img src="https://img.shields.io/badge/lisans-MIT-green" alt="MIT lisansı">
   <img src="https://img.shields.io/badge/kurulum-gerekmez-blueviolet" alt="Kurulum gerekmez">
+  <img src="https://img.shields.io/badge/dil-T%C3%BCrk%C3%A7e%20%7C%20English-orange" alt="Türkçe ve İngilizce arayüz">
   <img src="https://img.shields.io/badge/Python-PySide6%20(Qt%206)-3776AB?logo=python&logoColor=white" alt="Python + PySide6">
 </p>
 
@@ -52,6 +54,8 @@ Altta girişler kutucuk olarak durur: **tıkla** = önizlemeye al, **çift tıkl
 Sağ tık menüsünden sıralama ve kaldırma yapılır.
 
 ## Özellikler
+- **Türkçe / İngilizce arayüz:** Menüdeki **🌐 Dil / Language** ya da sağ üstteki **🌐 TR / EN** düğmesiyle dili
+  değiştirin; xMix açık projenizle birlikte yeni dilde yeniden açılır. İlk açılışta Windows'un diline göre seçilir.
 - **Sabit yayın:** Yayına aldığınız görsel siz değiştirene kadar ekranda kalır.
 - **Playlist sayfası (📋 Playlist…):** Girişlerden istediklerinizi seçip istediğiniz sırayla playlist'e koyun
   (aynı giriş birden fazla kez eklenebilir). Her öğeye ayrı süre ve geçiş verin. Başlat / Durdur / Önceki / Sonraki,
@@ -106,6 +110,7 @@ python main.py               # veya: python main.py proje.xmix
 İkon: `python tools/make_icon.py` ile `assets/` altına yeniden üretilir.
 Windows'ta `calistir.bat` (Python ile çalıştır) ve `exe_olustur.bat` (yerelde exe üret) hazır.
 `main` dalına her gönderimde GitHub Actions tek dosyalık `xMix.exe` derleyip Releases'e koyar.
+Çeviriler `xmix/i18n.py` içinde durur (Türkçe metin → İngilizce karşılığı); `XMIX_LANG=en` ya da `tr` ile dil zorlanabilir.
 
 Teknoloji: Python + [PySide6 (Qt 6)](https://doc.qt.io/qtforpython-6/) (arayüz, çoklu monitör, FFmpeg tabanlı video),
 [Pillow](https://python-pillow.org/) (görsel düzenleme).
@@ -127,7 +132,10 @@ with one key and a transition (cut, fade, wipe, slide, zoom).
 - Basic image editing: crop, rotate, flip, brightness, contrast, saturation, sharpness
 - Drag and drop, keyboard shortcuts, project files (`.xmix`) that restore everything
 
-**[Download xMix.exe](https://github.com/suleymanfatihunal/xmix/releases/latest/download/xMix.exe)**: portable, no installer. The user interface is in Turkish.
+- **Interface in English and Turkish** (switch from the 🌐 Dil / Language menu)
+
+**[Download xMix.exe](https://github.com/suleymanfatihunal/xmix/releases/latest/download/xMix.exe)**: portable, no installer.
+**[Full English README →](README.en.md)**
 
 ## Lisans
 [MIT](LICENSE): ücretsiz kullanabilir, değiştirebilir ve dağıtabilirsiniz.

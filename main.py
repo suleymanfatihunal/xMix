@@ -2,10 +2,11 @@
 import os
 import sys
 
+from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
 from PySide6.QtGui import QColor, QIcon, QPalette
 from PySide6.QtWidgets import QApplication
 
-from xmix import APP_NAME
+from xmix import APP_NAME, i18n
 from xmix.mainwindow import MainWindow
 
 
@@ -34,6 +35,15 @@ def resource(rel):
     return os.path.join(base, rel)
 
 
+def install_qt_translations(app):
+    """Qt'nin kendi düğmeleri (Kaydet / Vazgeç / İptal vb.) seçilen dilde görünsün."""
+    if i18n.lang() != "tr":
+        return
+    t = QTranslator(app)
+    if t.load(QLocale(QLocale.Language.Turkish), "qtbase", "_", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+        app.installTranslator(t)
+
+
 def main():
     if sys.platform == "win32":
         # Görev çubuğunda Python yerine xMix ikonu ve gruplaması
@@ -49,6 +59,7 @@ def main():
         icon_path = resource(os.path.join("assets", "xmix.png"))
     app.setWindowIcon(QIcon(icon_path))
     dark_palette(app)
+    install_qt_translations(app)
     win = MainWindow()
     win.show()
     args = [a for a in sys.argv[1:] if a.lower().endswith(".xmix") and os.path.exists(a)]

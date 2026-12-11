@@ -21,6 +21,8 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QImage, QPageSize, QPainter,
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
+from .i18n import tr
+
 EMU_PX = 9525.0           # 96 dpi'da 1 piksel
 A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -306,7 +308,7 @@ class Renderer:
                 elif getattr(sh, "has_chart", False) and sh.has_chart:
                     self.p.setPen(QPen(QColor(160, 160, 160), 1, Qt.DashLine))
                     self.p.drawRect(rect)
-                    self.p.drawText(rect, Qt.AlignCenter, "Grafik")
+                    self.p.drawText(rect, Qt.AlignCenter, tr("Grafik"))
             elif tag in ("sp", "cxnSp"):
                 self.autoshape(sh, owner, rect, connector=(tag == "cxnSp"))
         finally:

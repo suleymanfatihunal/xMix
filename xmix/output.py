@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QGraphicsPixmapItem, QGraphicsRectItem,
                                QGraphicsScene, QGraphicsView, QFrame)
 
 from . import audio, docs, imageproc
+from .i18n import tr
 from .model import MediaItem
 
 
@@ -122,7 +123,7 @@ class Layer(QGraphicsRectItem):
 
     def _on_error(self, *_):
         if self.player:
-            self.engine.error.emit(f"Video oynatılamadı: {self.player.errorString()}")
+            self.engine.error.emit(tr("Video oynatılamadı: {err}").format(err=self.player.errorString()))
 
     def dispose(self):
         if self.player:
@@ -337,7 +338,7 @@ class OutputWindow(SceneView):
 
     def __init__(self, engine: OutputEngine):
         super().__init__(engine, None, use_gl=True)
-        self.setWindowTitle("xMix - Çıkış")
+        self.setWindowTitle(tr("xMix - Çıkış"))
         self.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
                             | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
