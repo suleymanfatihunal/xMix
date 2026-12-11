@@ -1,14 +1,37 @@
-# xMix
+<p align="center">
+  <img src="assets/xmix.png" width="110" alt="xMix logo">
+</p>
+<h1 align="center">xMix</h1>
+<p align="center">
+  <b>Ücretsiz ve açık kaynak projeksiyon / ikinci ekran yansıtma programı</b><br>
+  Görsel, video, ses, PDF ve PowerPoint dosyalarını tek tıkla ikinci monitöre veya projeksiyona tam ekran yansıtın.
+</p>
+<p align="center">
+  <a href="https://github.com/suleymanfatihunal/xmix/releases/latest/download/xMix.exe"><img src="https://img.shields.io/badge/%C4%B0ndir-xMix.exe-2ea44f?style=for-the-badge" alt="xMix.exe indir"></a>
+</p>
+<p align="center">
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6?logo=windows" alt="Windows 10 / 11">
+  <img src="https://img.shields.io/badge/lisans-MIT-green" alt="MIT lisansı">
+  <img src="https://img.shields.io/badge/kurulum-gerekmez-blueviolet" alt="Kurulum gerekmez">
+  <img src="https://img.shields.io/badge/Python-PySide6%20(Qt%206)-3776AB?logo=python&logoColor=white" alt="Python + PySide6">
+</p>
 
-Açık kaynak **görsel/video yansıtma** programı. Görselleri ve videoları giriş olarak ekleyin,
-önizlemede hazırlayın, tek tuşla geçiş efektiyle ikinci (veya istediğiniz) monitöre tam ekran yansıtın.
-Projeyi `.xmix` dosyası olarak kaydedip daha sonra aynen geri açın.
+![xMix arayüzü: solda önizleme, sağda yayın, altta girişler](docs/arayuz.png)
 
-![xMix arayüzü](docs/arayuz.png)
+Görselleri, videoları, müzikleri ve sunumları giriş olarak ekleyin, soldaki önizlemede hazırlayın, tek tuşla geçiş
+efektiyle (Fade, Wipe, Kaydır, Zoom) ikinci ekrana yansıtın. Projeyi `.xmix` dosyası olarak kaydedip daha sonra aynen geri açın.
+
+**Kimler için?** Konferans ve seminerler, okul törenleri ve sınıf, düğün / nişan / etkinlik ekranları, cami, kilise ve
+dernek salonları, sahne ve tiyatro, toplantı odaları, mağaza ve vitrin ekranları: kısacası bir bilgisayara bağlı
+projeksiyon veya TV'de görsel, video ve slayt göstermek isteyen herkes.
 
 ## ⬇️ İndir
-**[xMix.exe (son sürüm)](../../releases/latest/download/xMix.exe)**: kurulum gerekmez, çift tıklayıp çalıştırın.
+**[xMix.exe (son sürüm)](https://github.com/suleymanfatihunal/xmix/releases/latest/download/xMix.exe)**: kurulum gerekmez, çift tıklayıp çalıştırın.
 Releases sayfasında her zaman yalnızca en son sürüm durur.
+
+> **"Windows kişisel bilgisayarınızı korudu" uyarısı çıkarsa:** xMix imzasız, yeni bir program olduğu için SmartScreen
+> ilk açılışta uyarabilir. **Ek bilgi → Yine de çalıştır** deyin. Kaynak kodun tamamı bu sayfada açıktır ve exe,
+> GitHub Actions tarafından bu koddan otomatik derlenir.
 
 ## Nasıl çalışır?
 ![xMix nasıl çalışır](docs/calisma.png)
@@ -87,5 +110,24 @@ Windows'ta `calistir.bat` (Python ile çalıştır) ve `exe_olustur.bat` (yereld
 Teknoloji: Python + [PySide6 (Qt 6)](https://doc.qt.io/qtforpython-6/) (arayüz, çoklu monitör, FFmpeg tabanlı video),
 [Pillow](https://python-pillow.org/) (görsel düzenleme).
 
+## Hata bildirimi ve öneriler
+Bir sorun mu buldunuz ya da yeni bir özellik mi istiyorsunuz? [Issues](https://github.com/suleymanfatihunal/xmix/issues) sayfasından yazabilirsiniz.
+Beğendiyseniz sağ üstteki ⭐ **Star** butonuna basarak projenin daha çok kişiye ulaşmasına yardım edebilirsiniz.
+
+## English
+**xMix** is a free, open-source **projector / second-screen presentation app for Windows**. Add images, videos,
+music, PDF and PowerPoint files, cue them in the preview, then send them full screen to a second monitor or projector
+with one key and a transition (cut, fade, wipe, slide, zoom).
+
+- Preview / Program layout, live stays fixed until you change it
+- Optional playlist with per-item duration and transition, loop, autostart
+- Video seek, mute, volume; background music independent of video audio; audio cover art
+- PDF and PowerPoint (PPTX/PPSX/POTX) split into pages, **no PowerPoint installation required**
+- Always-on-top borderless output (survives Win+D, hidden from taskbar and Alt+Tab)
+- Basic image editing: crop, rotate, flip, brightness, contrast, saturation, sharpness
+- Drag and drop, keyboard shortcuts, project files (`.xmix`) that restore everything
+
+**[Download xMix.exe](https://github.com/suleymanfatihunal/xmix/releases/latest/download/xMix.exe)**: portable, no installer. The user interface is in Turkish.
+
 ## Lisans
-MIT
+[MIT](LICENSE): ücretsiz kullanabilir, değiştirebilir ve dağıtabilirsiniz.
