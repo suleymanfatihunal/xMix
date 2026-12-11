@@ -94,9 +94,8 @@ class MusicPlayer(QObject):
         self.audio = QAudioOutput(self)
         self.player.setAudioOutput(self.audio)
         self.item = None
-        self.volume = 100
-        self.master_volume = 100
-        self.master_muted = False
+        self.volume = 100       # müzik kanalı ses seviyesi
+        self.muted = False       # müzik kanalı sessiz (yayındaki video sesinden bağımsız)
         self.player.mediaStatusChanged.connect(self._status)
 
     def play(self, item):
@@ -127,8 +126,8 @@ class MusicPlayer(QObject):
 
     def apply_audio(self):
         it = self.item
-        muted = self.master_muted or (it.muted if it else False)
-        vol = (it.volume if it else 100) / 100.0 * self.volume / 100.0 * self.master_volume / 100.0
+        muted = self.muted or (it.muted if it else False)
+        vol = (it.volume if it else 100) / 100.0 * self.volume / 100.0
         self.audio.setMuted(muted)
         self.audio.setVolume(vol)
 

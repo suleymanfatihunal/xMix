@@ -247,7 +247,10 @@ class InputTile(QFrame):
         self.b_mute.setText("🔇" if item.muted else "🔊")
         self.b_loop.setCheckable(is_video)
         self.b_loop.setText("📄" if is_doc else ("♫" if is_audio else "⟲"))
-        self.b_loop.setToolTip("Sayfalar" if is_doc else ("Arka planda çal (ekran değişmez)" if is_audio else "Döngü"))
+        self.b_loop.setToolTip("Sayfalar" if is_doc else ("Sadece ses: ekrandaki görüntü değişmez" if is_audio else "Döngü"))
+        self.b_quick.setText("🖼♫" if is_audio else "Hızlı")
+        self.b_quick.setToolTip("Görsel ile yayınla: kapak resmi (yoksa siyah ekran) + ses" if is_audio
+                                else "Hızlı Geçiş ile yayına al (çift tık)")
         self.b_loop.setChecked(is_video and item.loop)
         self.setToolTip(item.path or item.name)
 
@@ -302,7 +305,8 @@ class InputTile(QFrame):
         if self.kind == "document":
             m.addAction("Sayfalar…", lambda: self.openPages.emit(self.item_id))
         if self.kind == "audio":
-            m.addAction("♫ Arka planda çal (ekran değişmez)", lambda: self.playMusic.emit(self.item_id))
+            m.addAction("🖼 Görsel ile yayınla (kapak / siyah ekran)", lambda: self.quickPlay.emit(self.item_id))
+            m.addAction("♫ Sadece ses yayınla (ekran değişmez)", lambda: self.playMusic.emit(self.item_id))
         m.addAction("Ayarlar…", lambda: self.openSettings.emit(self.item_id))
         m.addSeparator()
         m.addAction("Kaldır", lambda: self.removeMe.emit(self.item_id))
@@ -312,12 +316,31 @@ class InputTile(QFrame):
 class VideoBar(QWidget):
     """Bir motorun (önizleme/yayın) videosu için oynat/duraklat, sarma ve süre."""
 
-    def __init__(self, engine, parent=None, on_page=None, on_pages=None):
+    def __init__(self, engine, parent=None, on_page=None, on_pages=None,
+                 on_audio_visual=None, on_audio_only=None):
         super().__init__(parent)
         self.engine = engine
         self.on_page = on_page
         self.on_pages = on_pages
+        self._mode = None
         h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0)
+        # Ses girişi: iki yayın şekli (yalnızca önizlemede butonlar, yayında bilgi yazısı)
+        self.au_visual = QPushButton("🖼  Görsel ile yayınla")
+        self.au_visual.setToolTip("Kapak resmiyle (kapak yoksa siyah ekranla) yayına alır ve sesi çalar")
+        self.au_visual.clicked.connect(lambda: on_audio_visual and self.engine.item and on_audio_visual(self.engine.item.id))
+        self.au_only = QPushButton("♫  Sadece ses yayınla")
+        self.au_only.setToolTip("Ekrandaki görüntü değişmez, ses arkada çalar")
+        self.au_only.clicked.connect(lambda: on_audio_only and self.engine.item and on_audio_only(self.engine.item.id))
+        self.au_info = QLabel("♫ Ses yayında: kontrol için aşağıdaki müzik çubuğunu kullanın")
+        self.au_info.setStyleSheet("color:#c9a2ff;")
+        if on_audio_visual:
+            self.au_visual.setStyleSheet("background:#1f5fa8;font-weight:bold;")
+            self.au_only.setStyleSheet("background:#5b2f8a;font-weight:bold;")
+            self._audio_widgets = (self.au_visual, self.au_only)
+        else:
+            self._audio_widgets = (self.au_info,)
+        for w in (self.au_visual, self.au_only, self.au_info):
+            w.setFocusPolicy(Qt.NoFocus); h.addWidget(w); w.hide()
         # Belge (PDF/PPTX) sayfa kontrolleri
         self.pg_prev = QToolButton(); self.pg_prev.setText("◀ Önceki sayfa")
         self.pg_prev.clicked.connect(lambda: self._page(-1))
@@ -354,13 +377,16 @@ class VideoBar(QWidget):
         if it and it.kind == "document" and self.on_page:
             self.on_page(it.id, it.page + d)
 
-    def _set_mode(self, doc: bool):
-        if self.pg_prev.isVisible() == doc:
+    def _set_mode(self, mode: str):
+        if self._mode == mode:
             return
+        self._mode = mode
         for w in self._page_widgets:
-            w.setVisible(doc)
+            w.setVisible(mode == "doc")
         for w in self._video_widgets:
-            w.setVisible(not doc)
+            w.setVisible(mode == "video")
+        for w in self._audio_widgets:
+            w.setVisible(mode == "audio")
 
     def _seek(self, v):
         p = self.engine.player
@@ -376,14 +402,17 @@ class VideoBar(QWidget):
 
     def _tick(self):
         it = self.engine.item
+        if it is not None and it.kind == "audio":
+            self._set_mode("audio")
+            return
         if it is not None and it.kind == "document":
-            self._set_mode(True)
+            self._set_mode("doc")
             n = docs.page_count(it.path) if docs.pdf_path_for(it.path) else 0
             self.pg_lbl.setText(f"{it.page + 1} / {n}" if n else "…")
             self.pg_prev.setEnabled(it.page > 0)
             self.pg_next.setEnabled(it.page < n - 1)
             return
-        self._set_mode(False)
+        self._set_mode("video")
         p = self.engine.player
         on = p is not None
         for w in (self.b_play, self.b_restart, self.b_back, self.b_fwd, self.slider):
@@ -430,10 +459,9 @@ class ItemDialog(QDialog):
             self.loop = QCheckBox("Döngüde oynat"); self.loop.setChecked(item.loop)
             f.addRow("Ses seviyesi:", self.vol); f.addRow("", self.mute); f.addRow("", self.loop)
         if item.kind == "audio":
-            self.cover = QCheckBox("Kapak resmi varsa yayında göster"); self.cover.setChecked(item.show_cover)
             has = audio.cover_store().get(item.path) is not None
-            f.addRow("", self.cover)
-            f.addRow("", QLabel("Bu dosyada kapak resmi var." if has else "Bu dosyada kapak resmi yok: yalnızca ses çalar."))
+            f.addRow("", QLabel("Kapak resmi var: “Görsel ile yayınla” onu gösterir." if has else
+                                "Kapak resmi yok: “Görsel ile yayınla” siyah ekran gösterir."))
         self._color = item.color
         if item.kind == "color":
             b = QPushButton("Rengi seç…"); b.clicked.connect(self._pick)
@@ -465,8 +493,7 @@ class ItemDialog(QDialog):
         it.duration = self.duration.value()
         if it.kind in ("video", "audio"):
             it.volume, it.muted, it.loop = self.vol.value(), self.mute.isChecked(), self.loop.isChecked()
-        if it.kind == "audio":
-            it.show_cover = self.cover.isChecked()
+
         if it.kind == "color":
             it.color = self._color
 
@@ -552,12 +579,13 @@ class PagesWindow(QDialog):
 class MusicBar(QWidget):
     """Arka plan müzik kanalı kontrolü."""
 
-    def __init__(self, music, on_volume=None, parent=None):
+    def __init__(self, music, on_volume=None, on_mute=None, parent=None):
         super().__init__(parent)
         self.music = music
         self.on_volume = on_volume
+        self.on_mute = on_mute
         h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0)
-        self.name = ElideLabel("♫ Müzik: —"); self.name.setMinimumWidth(220)
+        self.name = ElideLabel("♫ Müzik: —"); self.name.setMinimumWidth(160)
         self.name.setStyleSheet("color:#c9a2ff;font-weight:bold;")
         self.b_play = QToolButton(); self.b_play.setText("⏯"); self.b_play.clicked.connect(music.toggle_pause)
         self.b_play.setToolTip("Müziği duraklat / devam")
@@ -565,19 +593,30 @@ class MusicBar(QWidget):
         self.b_stop.setToolTip("Müziği durdur")
         self.b_loop = QToolButton(); self.b_loop.setText("⟲"); self.b_loop.setCheckable(True)
         self.b_loop.setToolTip("Müzik döngüsü"); self.b_loop.toggled.connect(self._loop)
-        self.slider = QSlider(Qt.Horizontal); self.slider.setRange(0, 0)
+        self.slider = QSlider(Qt.Horizontal); self.slider.setRange(0, 0); self.slider.setMinimumWidth(140)
         self.slider.sliderMoved.connect(lambda v: music.player.setPosition(int(v)))
         self.time = QLabel(""); self.time.setMinimumWidth(90); self.time.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.b_mute = QToolButton(); self.b_mute.setText("🔊"); self.b_mute.setCheckable(True)
+        self.b_mute.setToolTip("Müzik sesini kapat/aç (yayındaki video etkilenmez)")
+        self.b_mute.setFocusPolicy(Qt.NoFocus)
+        self.b_mute.toggled.connect(self._mute)
         self.vol = QSlider(Qt.Horizontal); self.vol.setRange(0, 100); self.vol.setMaximumWidth(90)
         self.vol.setToolTip("Müzik ses seviyesi"); self.vol.valueChanged.connect(self._vol)
         h.addWidget(self.name, 4)
         for w in (self.b_play, self.b_stop, self.b_loop):
             w.setFocusPolicy(Qt.NoFocus); h.addWidget(w)
-        h.addWidget(self.slider, 2); h.addWidget(self.time); h.addWidget(QLabel("🔉")); h.addWidget(self.vol)
+        h.addWidget(self.slider, 2); h.addWidget(self.time); h.addWidget(self.b_mute); h.addWidget(self.vol)
         self._t = QTimer(self, interval=250); self._t.timeout.connect(self._tick); self._t.start()
 
-    def set_volume(self, v):
+    def set_volume(self, v, muted=False):
         self.vol.blockSignals(True); self.vol.setValue(v); self.vol.blockSignals(False)
+        self.b_mute.blockSignals(True); self.b_mute.setChecked(muted); self.b_mute.blockSignals(False)
+        self.b_mute.setText("🔇" if muted else "🔊")
+
+    def _mute(self, on):
+        self.b_mute.setText("🔇" if on else "🔊")
+        if self.on_mute:
+            self.on_mute(on)
 
     def _vol(self, v):
         if self.on_volume:

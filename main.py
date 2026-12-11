@@ -2,7 +2,7 @@
 import os
 import sys
 
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QIcon, QPalette
 from PySide6.QtWidgets import QApplication
 
 from xmix import APP_NAME
@@ -28,9 +28,26 @@ def dark_palette(app):
     app.setPalette(p)
 
 
+def resource(rel):
+    """PyInstaller ile paketlendiğinde de çalışan dosya yolu."""
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, rel)
+
+
 def main():
+    if sys.platform == "win32":
+        # Görev çubuğunda Python yerine xMix ikonu ve gruplaması
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("xMix.xMix")
+        except Exception:
+            pass
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
+    icon_path = resource(os.path.join("assets", "xmix.ico" if sys.platform == "win32" else "xmix.png"))
+    if not os.path.exists(icon_path):
+        icon_path = resource(os.path.join("assets", "xmix.png"))
+    app.setWindowIcon(QIcon(icon_path))
     dark_palette(app)
     win = MainWindow()
     win.show()

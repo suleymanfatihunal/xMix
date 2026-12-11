@@ -14,7 +14,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pyinstaller
-      - run: pyinstaller --noconfirm --onefile --windowed --name xMix main.py
+      - run: pyinstaller --noconfirm --onefile --windowed --name xMix --icon assets/xmix.ico --add-data "assets;assets" main.py
       - name: Sürüm bilgisi
         id: ver
         shell: bash

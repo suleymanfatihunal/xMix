@@ -140,6 +140,7 @@ class Project:
     master_volume: int = 100
     master_muted: bool = False
     music_volume: int = 100
+    music_muted: bool = False
     click_to_live: bool = False         # tek tıkla doğrudan yayına al
     # Playlist: seçilen girişler, sırayla. Her öğe: {"id", "duration" (None = girişin süresi), "transition" (None = Hızlı Geçiş)}
     playlist: list = field(default_factory=list)
@@ -160,6 +161,7 @@ class Project:
                 "master_volume": self.master_volume,
                 "master_muted": self.master_muted,
                 "music_volume": self.music_volume,
+                "music_muted": self.music_muted,
                 "click_to_live": self.click_to_live,
             },
             "items": [it.to_dict(pdir) for it in self.items],

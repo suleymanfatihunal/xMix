@@ -31,10 +31,11 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
   PowerPoint veya LibreOffice kurulu olmalı (PDF için hiçbir şey gerekmez).
 - **Her zaman üstte çıkış:** Tam ekran çıkış Win+D (masaüstünü göster) veya küçültme ile kaybolmaz; görev çubuğunda ve
   Alt+Tab'da ayrı pencere olarak görünmez, Windows görev çubuğu yansıtılan ekranın üstüne çıkamaz, kontrol penceresine geçerken titremez. Kapatmak için F11 veya TAM EKRAN butonu.
-- **Ses / müzik (MP3, WAV, FLAC, M4A, AAC, OGG, OPUS, WMA):** Yayına alınca kapak resmi varsa ekranda gösterilir,
-  yoksa ekran değişmeden sadece ses çalar. Kutucuktaki ♫ butonu müziği **arka planda** çalar: görsel/video yayındayken
-  arkadan müzik devam eder. Müzik çubuğunda duraklat/durdur, sarma, döngü ve ayrı ses seviyesi var (N: duraklat/devam).
-  Ses girişleri playlist'te bitene kadar çalar.
+- **Ses / müzik (MP3, WAV, FLAC, M4A, AAC, OGG, OPUS, WMA):** İki şekilde yayınlanır:
+  **🖼♫ Görsel ile yayınla** (kapak resmi gösterilir, yoksa siyah ekran) veya **♫ Sadece ses** (ekrandaki görüntü
+  değişmez, ses arkada çalar; görsel/video yayındayken arka plan müziği). Önizlemede ses seçiliyken iki büyük buton da
+  çıkar. Müzik çubuğunda duraklat/durdur, sarma, döngü, ayrı ses seviyesi ve sessiz butonu var (N: duraklat/devam).
+  Videonun sesi (M / "Video sesi") ve müziğin sesi birbirinden bağımsızdır. Ses girişleri playlist'te bitene kadar çalar.
 - **Sürükle-bırak:** Dosyaları pencerenin herhangi bir yerine bırakın; kutucukları sürükleyerek sıralayın ya da
   Playlist penceresine sürükleyip ekleyin.
 - **Görsel düzenleme:** Fare ile kırpma, 90° döndürme, çevirme, parlaklık, kontrast, doygunluk, keskinlik (orijinal dosya değişmez).
@@ -56,7 +57,7 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
 | PageDown / PageUp | Yayındaki PDF/PPTX'te sonraki / önceki sayfa |
 | K | Yayındaki videoyu duraklat/oynat |
 | N | Arka plan müziğini duraklat/devam |
-| M | Yayın sesini kapat/aç |
+| M | Yayındaki videonun sesini kapat/aç (müzik etkilenmez) |
 | F11 | Tam ekran çıkış |
 | Ctrl+S / Ctrl+O / Ctrl+N | Kaydet / Aç / Yeni |
 
@@ -65,6 +66,7 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
 pip install -r requirements.txt
 python main.py               # veya: python main.py proje.xmix
 ```
+İkon: `python tools/make_icon.py` ile `assets/` altına yeniden üretilir.
 Windows'ta `calistir.bat` (Python ile çalıştır) ve `exe_olustur.bat` (yerelde exe üret) hazır.
 `main` dalına her gönderimde GitHub Actions tek dosyalık `xMix.exe` derleyip Releases'e koyar.
 

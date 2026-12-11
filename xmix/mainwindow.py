@@ -37,9 +37,10 @@ SHORTCUT_HELP = """<b>Kısayollar</b><br>
 <b>B</b>: Siyah ekran (FTB) aç/kapa<br>
 <b>→ / ←</b>: sıradaki / önceki girişi yayına al (yayında PDF/PPTX varsa önce sayfaları geçer)<br>
 <b>PageDown / PageUp</b>: yayındaki belgede sonraki / önceki sayfa (sunum kumandası)<br>
-<b>K</b>: yayındaki videoyu duraklat/oynat &nbsp; <b>M</b>: yayın sesini kapat/aç<br>
+<b>K</b>: yayındaki videoyu duraklat/oynat<br>
 <b>F11</b>: tam ekran çıkışı aç/kapa<br>
-<b>♫ (ses kutucuğunda)</b>: müziği arka planda çal, ekran değişmez &nbsp; <b>N</b>: müziği duraklat/devam<br>
+<b>Ses girişleri</b>: 🖼♫ = görsel ile yayınla (kapak, yoksa siyah ekran) &nbsp; ♫ = sadece ses (ekran değişmez)<br>
+<b>N</b>: müziği duraklat/devam &nbsp; <b>M</b>: yayındaki videonun sesini kapat/aç (müzik etkilenmez)<br>
 <b>Sürükle-bırak</b>: dosyaları pencerenin herhangi bir yerine bırakın; kutucukları sürükleyerek sıralayın
 veya Playlist penceresine sürükleyin<br>
 <b>📋 Playlist…</b>: girişleri seçip sırala, süre/geçiş ver, Başlat/Durdur<br>
@@ -179,7 +180,9 @@ class MainWindow(QMainWindow):
         self.prev_view = SceneView(self.prev)
         self.prev_view.setMinimumSize(320, 180)
         self.prev_view.setAcceptDrops(False)
-        self.prev_bar = VideoBar(self.prev, on_page=self.change_page, on_pages=self.open_pages)
+        self.prev_bar = VideoBar(self.prev, on_page=self.change_page, on_pages=self.open_pages,
+                                 on_audio_visual=lambda iid: self.go_live(iid, None),
+                                 on_audio_only=self.play_music)
         pcol = QVBoxLayout(); pcol.setSpacing(3)
         pcol.addWidget(self.prev_header); pcol.addWidget(self.prev_view, 1); pcol.addWidget(self.prev_bar)
 
@@ -191,11 +194,11 @@ class MainWindow(QMainWindow):
         self.prog_view.setAcceptDrops(False)
         self.prog_bar = VideoBar(self.prog, on_page=self.change_page, on_pages=self.open_pages)
         audio = QHBoxLayout()
-        self.btn_mute = QToolButton(); self.btn_mute.setText("🔊 Ses"); self.btn_mute.setCheckable(True)
-        self.btn_mute.setToolTip("Yayın sesini kapat/aç (M)"); self.btn_mute.setFocusPolicy(Qt.NoFocus)
+        self.btn_mute = QToolButton(); self.btn_mute.setText("🔊 Video sesi"); self.btn_mute.setCheckable(True)
+        self.btn_mute.setToolTip("Yayındaki videonun sesini kapat/aç (M). Arka plan müziği etkilenmez."); self.btn_mute.setFocusPolicy(Qt.NoFocus)
         self.btn_mute.toggled.connect(self._master_mute)
         self.vol = QSlider(Qt.Horizontal); self.vol.setRange(0, 100); self.vol.setMaximumWidth(160)
-        self.vol.setToolTip("Ana ses seviyesi"); self.vol.valueChanged.connect(self._master_volume)
+        self.vol.setToolTip("Yayındaki videonun ses seviyesi"); self.vol.valueChanged.connect(self._master_volume)
         self.vol_lbl = QLabel("100%"); self.vol_lbl.setMinimumWidth(36)
         self.btn_pl_open = QPushButton("📋 Playlist…"); self.btn_pl_open.clicked.connect(self.open_playlist)
         self.btn_pl_open.setToolTip("Playlist sayfasını aç: girişleri seç, sırala, süre ve geçiş ayarla")
@@ -208,7 +211,7 @@ class MainWindow(QMainWindow):
             w.setFocusPolicy(Qt.NoFocus)
             audio.addWidget(w)
         audio.addStretch(1)
-        self.music_bar = MusicBar(self.music, on_volume=self._music_volume)
+        self.music_bar = MusicBar(self.music, on_volume=self._music_volume, on_mute=self._music_mute)
         gcol = QVBoxLayout(); gcol.setSpacing(3)
         gcol.addWidget(self.prog_header); gcol.addWidget(self.prog_view, 1); gcol.addWidget(self.prog_bar); gcol.addLayout(audio); gcol.addWidget(self.music_bar)
 
@@ -330,7 +333,8 @@ class MainWindow(QMainWindow):
         self.vol.setValue(p.master_volume)
         self.btn_mute.setChecked(p.master_muted)
         self.cb_click_live.setChecked(p.click_to_live)
-        self.music_bar.set_volume(p.music_volume)
+        self.music_bar.set_volume(p.music_volume, p.music_muted)
+        self.btn_mute.setText("🔇 Video sessiz" if p.master_muted else "🔊 Video sesi")
         self._loading = False
         self._apply_master()
 
@@ -351,7 +355,7 @@ class MainWindow(QMainWindow):
         self._apply_master()
 
     def _master_mute(self, on):
-        self.btn_mute.setText("🔇 Sessiz" if on else "🔊 Ses")
+        self.btn_mute.setText("🔇 Video sessiz" if on else "🔊 Video sesi")
         if not self._loading:
             self.project.master_muted = on
             self._mark_dirty()
@@ -362,13 +366,17 @@ class MainWindow(QMainWindow):
         self.prog.master_muted = self.project.master_muted
         self.vol_lbl.setText(f"{self.project.master_volume}%")
         self.prog.apply_audio()
-        self.music.master_volume = self.project.master_volume
-        self.music.master_muted = self.project.master_muted
         self.music.volume = self.project.music_volume
+        self.music.muted = self.project.music_muted
         self.music.apply_audio()
 
     def _music_volume(self, v):
         self.project.music_volume = v
+        self._apply_master()
+        self._mark_dirty()
+
+    def _music_mute(self, on):
+        self.project.music_muted = on
         self._apply_master()
         self._mark_dirty()
 
@@ -606,7 +614,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Dosya bulunamadı: {it.path}", 5000)
             return
         self.music.play(it)
-        self.statusBar().showMessage(f"♫ Arka planda çalıyor: {it.name}", 4000)
+        self.statusBar().showMessage(f"♫ Sadece ses yayında (ekran değişmedi): {it.name}", 4000)
 
     def _on_cover_ready(self, path):
         for it in self.project.items:
@@ -879,16 +887,14 @@ class MainWindow(QMainWindow):
         kind = kind or self.project.default_transition
         self.adv_timer.stop()
         if it.kind == "audio":
-            # Ses her zaman müzik kanalında çalar; kapak resmi varsa yayında gösterilir
+            # "Görsel ile yayınla": ses müzik kanalında çalar, ekranda kapak resmi (yoksa siyah) görünür.
+            # ("Sadece ses" için play_music kullanılır.)
             self.music.play(it)
-            if it.show_cover and self.covers.get(it.path) is not None:
-                if self.btn_ftb.isChecked():
-                    self.btn_ftb.setChecked(False)
-                self.prog.show(it, kind, self.project.default_transition_ms)
-                self.live_id = item_id
-                self._update_tile_states()
-            else:
-                self.statusBar().showMessage(f"♫ Çalıyor (kapak resmi yok, ekran değişmedi): {it.name}", 4000)
+            if self.btn_ftb.isChecked():
+                self.btn_ftb.setChecked(False)
+            self.prog.show(it, kind, self.project.default_transition_ms)
+            self.live_id = item_id
+            self._update_tile_states()
             self._update_headers()
             if self.pl_running:
                 self._pl_ui()
