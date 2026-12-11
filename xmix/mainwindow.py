@@ -16,6 +16,7 @@ from .editor import ImageEditDialog
 from .model import (DOC_EXT, IMAGE_EXT, PROJECT_EXT, TRANSITIONS, VIDEO_EXT, MediaItem,
                     Project, media_kind)
 from .output import OutputEngine, OutputWindow, SceneView
+from .playlist import PlaylistWindow
 from .widgets import (C_LIVE, C_PREVIEW, ElideLabel, FlowLayout, InputTile,
                       ItemDialog, PagesWindow, VideoBar)
 
@@ -37,7 +38,8 @@ SHORTCUT_HELP = """<b>Kısayollar</b><br>
 <b>→ / ←</b>: sıradaki / önceki girişi yayına al (yayında PDF/PPTX varsa önce sayfaları geçer)<br>
 <b>PageDown / PageUp</b>: yayındaki belgede sonraki / önceki sayfa (sunum kumandası)<br>
 <b>K</b>: yayındaki videoyu duraklat/oynat &nbsp; <b>M</b>: yayın sesini kapat/aç<br>
-<b>F11</b>: tam ekran çıkışı aç/kapa (çıkış ekranında Esc kapatır)<br>
+<b>F11</b>: tam ekran çıkışı aç/kapa<br>
+<b>📋 Playlist…</b>: girişleri seçip sırala, süre/geçiş ver, Başlat/Durdur<br>
 <b>Ctrl+S / Ctrl+O / Ctrl+N</b>: kaydet / aç / yeni proje"""
 
 STYLE = """
@@ -96,6 +98,9 @@ class MainWindow(QMainWindow):
         self.ftb_restore: str | None = None
         self.tiles: dict[str, InputTile] = {}
         self.pages_windows: dict[str, PagesWindow] = {}
+        self.playlist_win: PlaylistWindow | None = None
+        self.pl_running = False
+        self.pl_pos = -1
         self._loading = False
 
         self.prog = OutputEngine(audio_enabled=True)
@@ -165,17 +170,15 @@ class MainWindow(QMainWindow):
         self.vol = QSlider(Qt.Horizontal); self.vol.setRange(0, 100); self.vol.setMaximumWidth(160)
         self.vol.setToolTip("Ana ses seviyesi"); self.vol.valueChanged.connect(self._master_volume)
         self.vol_lbl = QLabel("100%"); self.vol_lbl.setMinimumWidth(36)
-        self.cb_auto = QCheckBox("Otomatik playlist"); self.cb_auto.setToolTip(
-            "Açıkken görseller kendi süresi kadar kalır, videolar bitince sıradakine geçilir. Kapalıyken ekran sabit kalır.")
-        self.cb_auto.toggled.connect(self._opt_changed)
-        self.cb_loop = QCheckBox("Döngü"); self.cb_loop.setToolTip("Playlist sona gelince başa dön")
-        self.cb_loop.toggled.connect(self._opt_changed)
-        self.def_dur = QSpinBox(); self.def_dur.setRange(1, 3600); self.def_dur.setSuffix(" sn")
-        self.def_dur.setToolTip("Yeni eklenen görsellerin playlist süresi"); self.def_dur.valueChanged.connect(self._opt_changed)
+        self.btn_pl_open = QPushButton("📋 Playlist…"); self.btn_pl_open.clicked.connect(self.open_playlist)
+        self.btn_pl_open.setToolTip("Playlist sayfasını aç: girişleri seç, sırala, süre ve geçiş ayarla")
+        self.btn_pl_run = QPushButton("▶ Playlist başlat"); self.btn_pl_run.clicked.connect(self.pl_toggle)
+        self.pl_status = QLabel("")
         for w in (self.btn_mute, self.vol, self.vol_lbl):
             audio.addWidget(w)
         audio.addSpacing(16)
-        for w in (self.cb_auto, QLabel("Görsel süresi:"), self.def_dur, self.cb_loop):
+        for w in (self.btn_pl_open, self.btn_pl_run, self.pl_status):
+            w.setFocusPolicy(Qt.NoFocus)
             audio.addWidget(w)
         audio.addStretch(1)
         gcol = QVBoxLayout(); gcol.setSpacing(3)
@@ -293,9 +296,6 @@ class MainWindow(QMainWindow):
     def _load_settings_into_ui(self):
         p = self.project
         self._loading = True
-        self.cb_auto.setChecked(p.auto_advance)
-        self.cb_loop.setChecked(p.loop_playlist)
-        self.def_dur.setValue(int(p.default_duration))
         self.quick_combo.setCurrentIndex(max(0, self.quick_combo.findData(p.default_transition)))
         self.trans_ms.setValue(p.default_transition_ms)
         self.vol.setValue(p.master_volume)
@@ -308,16 +308,9 @@ class MainWindow(QMainWindow):
         if self._loading:
             return
         p = self.project
-        p.auto_advance = self.cb_auto.isChecked()
-        p.loop_playlist = self.cb_loop.isChecked()
-        p.default_duration = float(self.def_dur.value())
         p.default_transition = self.quick_combo.currentData()
         p.default_transition_ms = self.trans_ms.value()
         p.click_to_live = self.cb_click_live.isChecked()
-        if not p.auto_advance:
-            self.adv_timer.stop()
-        elif self.live_id and not self.adv_timer.isActive():
-            self._schedule_auto(self._item(self.live_id))
         self._mark_dirty()
 
     def _master_volume(self, v):
@@ -424,6 +417,8 @@ class MainWindow(QMainWindow):
             flow.addWidget(self.tile_area.hint)
             self.tile_area.hint.show()
         self._update_tile_states()
+        if self.playlist_win is not None:
+            self.playlist_win.refresh()
 
     def _update_tile_states(self):
         for iid, t in self.tiles.items():
@@ -449,8 +444,8 @@ class MainWindow(QMainWindow):
             txt = "YAYIN  —  SİYAH EKRAN"
         else:
             txt = f"YAYIN  —  {li + 1}. {l.name}{self._page_info(l)}" if l else "YAYIN  —  boş"
-        if self.cb_auto.isChecked():
-            txt += "   [otomatik playlist]"
+        if self.pl_running:
+            txt += f"   [PLAYLIST {self.pl_pos + 1}/{len(self.project.playlist)}]"
         self.prog_header.setText(txt)
 
     def add_files(self, paths):
@@ -503,6 +498,12 @@ class MainWindow(QMainWindow):
         if not it:
             return
         self.project.items.remove(it)
+        before = len(self.project.playlist)
+        cur = self.project.playlist[self.pl_pos] if 0 <= self.pl_pos < before else None
+        self.project.playlist[:] = [e for e in self.project.playlist if e["id"] != item_id]
+        self.pl_pos = self.project.playlist.index(cur) if cur in self.project.playlist else -1
+        if not self.project.playlist:
+            self.pl_stop()
         w = self.pages_windows.pop(item_id, None)
         if w:
             w.close()
@@ -549,6 +550,8 @@ class MainWindow(QMainWindow):
         if dlg.exec():
             dlg.apply()
             self._update_tile(it, thumb=True)
+            if self.playlist_win is not None:
+                self.playlist_win.refresh()
             self._refresh_engines(it)
             self.prog.apply_audio()
             self._update_headers()
@@ -629,16 +632,103 @@ class MainWindow(QMainWindow):
             return
         if pages_only:
             return
-        if d > 0:
+        if self.pl_running:
+            self.pl_step(d)
+        elif d > 0:
             self.next_live()
         else:
             self.prev_live()
 
     def _auto_tick(self):
+        if not self.pl_running:
+            return
         it = self._item(self.live_id)
         if it and it.kind == "document" and self.change_page(it.id, it.page + 1):
             return
-        self.next_live()
+        self.pl_step(1)
+
+    # ============================================================ Playlist
+    def open_playlist(self):
+        if self.playlist_win is None:
+            self.playlist_win = PlaylistWindow(self)
+        self.playlist_win.refresh()
+        self.playlist_win.show(); self.playlist_win.raise_(); self.playlist_win.activateWindow()
+
+    def _pl_ui(self):
+        n = len(self.project.playlist)
+        if self.pl_running:
+            self.btn_pl_run.setText("■ Playlist durdur")
+            self.btn_pl_run.setStyleSheet("background:#8a1c1c;")
+            self.pl_status.setText(f"<span style='color:#4cd964'>● çalıyor {self.pl_pos + 1}/{n}</span>")
+        else:
+            self.btn_pl_run.setText("▶ Playlist başlat")
+            self.btn_pl_run.setStyleSheet("")
+            self.pl_status.setText(f"{n} öğe" if n else "boş")
+        if self.playlist_win is not None:
+            self.playlist_win.sync()
+        self._update_headers()
+
+    def pl_toggle(self):
+        if self.pl_running:
+            self.pl_stop()
+        else:
+            self.pl_start()
+
+    def pl_start(self, pos=None):
+        pl = self.project.playlist
+        if not pl:
+            self.statusBar().showMessage("Playlist boş. Playlist sayfasından giriş ekleyin.", 4000)
+            self.open_playlist()
+            return
+        if pos is None:
+            pos = self.pl_pos if 0 <= self.pl_pos < len(pl) else 0
+        self.pl_running = True
+        if not self._pl_play(pos, 1):
+            self.pl_stop()
+
+    def pl_stop(self):
+        self.pl_running = False
+        self.adv_timer.stop()
+        self._pl_ui()
+
+    def pl_step(self, d):
+        """Playlist'te sonraki/önceki öğe (durmuşsa da çalışır ve başlatır)."""
+        pl = self.project.playlist
+        if not pl:
+            return
+        start = self.pl_pos + d if 0 <= self.pl_pos < len(pl) else (0 if d > 0 else len(pl) - 1)
+        self.pl_running = True
+        if not self._pl_play(start, d):
+            self.pl_stop()
+
+    def _pl_play(self, pos, d) -> bool:
+        pl = self.project.playlist
+        n = len(pl)
+        for _ in range(n):
+            if pos >= n or pos < 0:
+                if not self.project.loop_playlist:
+                    self.statusBar().showMessage("Playlist bitti.", 4000)
+                    return False
+                pos %= n
+            e = pl[pos]
+            it = self._item(e["id"])
+            if it and it.exists:
+                self.pl_pos = pos
+                if it.kind == "document" and it.page != 0:
+                    it.page = 0
+                    self._refresh_engines(it)
+                    self._update_tile(it, thumb=True)
+                self.go_live(it.id, e.get("transition"), from_playlist=True)
+                self._pl_ui()
+                return True
+            pos += d
+        return False
+
+    def _pl_entry_for(self, it):
+        pl = self.project.playlist
+        if self.pl_running and 0 <= self.pl_pos < len(pl) and pl[self.pl_pos]["id"] == it.id:
+            return pl[self.pl_pos]
+        return None
 
     # ============================================================ Önizleme / Yayın
     def on_tile_click(self, item_id):
@@ -671,10 +761,18 @@ class MainWindow(QMainWindow):
             start = self.prev.player.position()
         self.go_live(self.preview_id, kind, start)
 
-    def go_live(self, item_id, kind=None, start_pos=0):
+    def go_live(self, item_id, kind=None, start_pos=0, from_playlist=False):
         it = self._item(item_id)
         if not it:
             return
+        if self.pl_running and not from_playlist:
+            # Elle yayına alındı: girişi playlist'teyse oradan devam et, değilse playlist'i durdur
+            ids = [e["id"] for e in self.project.playlist]
+            if item_id in ids:
+                self.pl_pos = ids.index(item_id)
+            else:
+                self.pl_stop()
+                self.statusBar().showMessage("Playlist durduruldu (playlist dışı bir giriş yayına alındı).", 4000)
         if not it.exists:
             self.statusBar().showMessage(f"Dosya bulunamadı: {it.path}", 5000)
             return
@@ -687,10 +785,17 @@ class MainWindow(QMainWindow):
         self._update_tile_states()
         self._update_headers()
         self._schedule_auto(it)
+        if self.pl_running:
+            self._pl_ui()
 
     def _schedule_auto(self, it):
-        if it and self.project.auto_advance and it.kind != "video" and it.duration > 0:
-            self.adv_timer.start(int(it.duration * 1000) + max(0, self.project.default_transition_ms))
+        self.adv_timer.stop()
+        e = self._pl_entry_for(it) if it else None
+        if e is None or it.kind == "video" or self.btn_ftb.isChecked():
+            return
+        dur = e.get("duration") or it.duration
+        if dur > 0:
+            self.adv_timer.start(int(dur * 1000) + max(0, self.project.default_transition_ms))
 
     def _neighbour(self, d):
         items = self.project.items
@@ -750,8 +855,9 @@ class MainWindow(QMainWindow):
         self._update_headers()
 
     def _on_video_finished(self):
-        if self.project.auto_advance:
-            self.next_live()
+        it = self._item(self.live_id)
+        if it and self._pl_entry_for(it) is not None and not it.loop:
+            self.pl_step(1)
 
     # ============================================================ Proje
     def _mark_dirty(self):
@@ -777,6 +883,8 @@ class MainWindow(QMainWindow):
 
     def _load_project_into_ui(self):
         self.adv_timer.stop()
+        self.pl_running = False
+        self.pl_pos = -1
         self.preview_id = self.live_id = self.ftb_restore = None
         self._loading = True
         self.btn_ftb.setChecked(False)
@@ -795,7 +903,11 @@ class MainWindow(QMainWindow):
         ci = self.project.current_index
         if self.project.items:
             self.set_preview(self.project.items[ci if 0 <= ci < len(self.project.items) else 0].id)
-        self._update_headers()
+        if self.playlist_win is not None:
+            self.playlist_win.refresh()
+        self._pl_ui()
+        if self.project.auto_advance and self.project.playlist:
+            QTimer.singleShot(500, lambda: self.pl_start(0))
 
     def new_project(self):
         if not self._confirm_discard():

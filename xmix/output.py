@@ -324,30 +324,29 @@ class SceneView(QGraphicsView):
 class OutputWindow(SceneView):
     """Seçilen monitörde çerçevesiz, her zaman üstte duran tam ekran çıkış.
 
-    Windows'ta Win+D (masaüstünü göster) veya simge durumuna küçültme olduğunda
-    pencere kendini hemen geri getirir.
+    - Görev çubuğunda / Alt+Tab'da görünmez (araç penceresi), odak almaz;
+      böylece kontrol penceresine geçerken titremez.
+    - Win+D veya küçültme olursa sessizce geri gelir.
     """
 
     def __init__(self, engine: OutputEngine):
         super().__init__(engine, None, use_gl=True)
         self.setWindowTitle("xMix - Çıkış")
-        self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.setWindowFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+                            | Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setCursor(Qt.BlankCursor)
         self.setStyleSheet("background:black;")
         self._wanted = False
-        self._screen = None
-        self._guard = QTimer(self, interval=400)
+        self._guard = QTimer(self, interval=500)
         self._guard.timeout.connect(self._keep_on_top)
 
     def show_on(self, screen):
         self._wanted = True
-        self._screen = screen
         self.hide()
         self.setScreen(screen)
-        g = screen.geometry()
-        self.setGeometry(g)
+        self.setGeometry(screen.geometry())
         self.showFullScreen()
-        self.raise_()
         self._guard.start()
 
     def stop(self):
@@ -361,29 +360,33 @@ class OutputWindow(SceneView):
             QTimer.singleShot(0, self._restore)
 
     def _restore(self):
-        if self._wanted:
-            self.setWindowState(Qt.WindowFullScreen)
-            self.showFullScreen()
-            self._set_topmost()
+        if not self._wanted:
+            return
+        if sys.platform == "win32" and self._win_restore():
+            return
+        self.setWindowState(Qt.WindowFullScreen)
+        self.show()
 
     def _keep_on_top(self):
         if not self._wanted:
             return
-        if not self.isVisible() or self.isMinimized():
+        if sys.platform == "win32":
+            self._win_restore()
+        elif not self.isVisible() or self.isMinimized():
             self._restore()
-            return
-        self._set_topmost()
 
-    def _set_topmost(self):
-        if sys.platform != "win32":
-            return
+    def _win_restore(self) -> bool:
+        """Yalnızca gerçekten gerekiyorsa müdahale eder (gereksiz yeniden çizim/titreme olmasın)."""
         try:
             import ctypes
-            user32 = ctypes.windll.user32
+            u = ctypes.windll.user32
             hwnd = int(self.winId())
-            if user32.IsIconic(hwnd):
-                user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-            # HWND_TOPMOST=-1, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW
-            user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010 | 0x0040)
+            if u.IsIconic(hwnd) or not u.IsWindowVisible(hwnd):
+                u.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
+            ex = u.GetWindowLongW(hwnd, -20)  # GWL_EXSTYLE
+            if not ex & 0x8:  # WS_EX_TOPMOST yoksa
+                # HWND_TOPMOST, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE
+                u.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010)
+            return True
         except Exception:
-            pass
+            return False

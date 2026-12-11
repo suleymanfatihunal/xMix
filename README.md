@@ -19,7 +19,9 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
 
 ## Özellikler
 - **Sabit yayın:** Yayına aldığınız görsel siz değiştirene kadar ekranda kalır.
-- **Otomatik playlist (isteğe bağlı):** Açınca görseller belirlenen süre kadar kalır, videolar bitince sıradakine geçilir; döngü seçeneği.
+- **Playlist sayfası (📋 Playlist…):** Girişlerden istediklerinizi seçip istediğiniz sırayla playlist'e koyun
+  (aynı giriş birden fazla kez eklenebilir). Her öğeye ayrı süre ve geçiş verin. Başlat / Durdur / Önceki / Sonraki,
+  döngü ve "proje açılınca otomatik başlat" seçenekleri. Çalan öğe yeşil görünür. Program açılışta playlist kapalı başlar.
 - **Video kontrolü:** Oynat/duraklat, ±10 sn, başa sar, sürükleyerek ileri-geri sarma, geçen/kalan süre. Önizlemede sardığınız
   noktadan yayına alınır.
 - **Ses:** Girişe göre sessize alma ve ses seviyesi, ana ses seviyesi ve yayın sessiz butonu.
@@ -27,7 +29,8 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
   (sunum kumandası) ile sayfa değişir; son sayfadan sonra sıradaki girişe geçilir. 📄 **Sayfalar** penceresinde tüm
   sayfalar küçük resim olarak görünür, tıklayarak istediğiniz sayfaya atlarsınız. PPTX için bilgisayarda Microsoft
   PowerPoint veya LibreOffice kurulu olmalı (PDF için hiçbir şey gerekmez).
-- **Her zaman üstte çıkış:** Tam ekran çıkış Win+D (masaüstünü göster) veya küçültme ile kaybolmaz.
+- **Her zaman üstte çıkış:** Tam ekran çıkış Win+D (masaüstünü göster) veya küçültme ile kaybolmaz; görev çubuğunda ve
+  Alt+Tab'da ayrı pencere olarak görünmez, kontrol penceresine geçerken titremez. Kapatmak için F11 veya TAM EKRAN butonu.
 - **Görsel düzenleme:** Fare ile kırpma, 90° döndürme, çevirme, parlaklık, kontrast, doygunluk, keskinlik (orijinal dosya değişmez).
 - **Ekrana yerleşim:** Sığdır / Doldur / Uzat. **Düz renk** girişleri.
 - **Çıkış ekranı seçimi** ve tam ekran (F11, çıkışta Esc kapatır).

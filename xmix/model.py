@@ -127,8 +127,8 @@ class MediaItem:
 class Project:
     items: list = field(default_factory=list)
     output_screen: int = 1              # tercih edilen monitör indeksi
-    auto_advance: bool = False          # otomatik playlist (varsayılan kapalı: ekran sabit kalır)
-    loop_playlist: bool = True
+    auto_advance: bool = False          # proje açılınca playlist otomatik başlasın
+    loop_playlist: bool = False
     default_transition: str = "fade"    # Hızlı Geçiş türü
     default_transition_ms: int = 800
     default_duration: float = 5.0
@@ -136,6 +136,8 @@ class Project:
     master_volume: int = 100
     master_muted: bool = False
     click_to_live: bool = False         # tek tıkla doğrudan yayına al
+    # Playlist: seçilen girişler, sırayla. Her öğe: {"id", "duration" (None = girişin süresi), "transition" (None = Hızlı Geçiş)}
+    playlist: list = field(default_factory=list)
 
     def to_json(self, project_path: str) -> str:
         pdir = os.path.dirname(os.path.abspath(project_path))
@@ -155,6 +157,7 @@ class Project:
                 "click_to_live": self.click_to_live,
             },
             "items": [it.to_dict(pdir) for it in self.items],
+            "playlist": self.playlist,
         }
         return json.dumps(data, ensure_ascii=False, indent=2)
 
@@ -176,4 +179,7 @@ class Project:
             if hasattr(p, k):
                 setattr(p, k, v)
         p.items = [MediaItem.from_dict(d, pdir) for d in data.get("items", [])]
+        ids = {it.id for it in p.items}
+        p.playlist = [{"id": e.get("id"), "duration": e.get("duration"), "transition": e.get("transition")}
+                      for e in (data.get("playlist") or []) if isinstance(e, dict) and e.get("id") in ids]
         return p
