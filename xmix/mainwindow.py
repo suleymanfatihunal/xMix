@@ -1,91 +1,86 @@
-"""Ana kontrol penceresi."""
+"""Ana kontrol penceresi (vMix tarzı: Önizleme | Geçişler | Yayın + giriş kutucukları)."""
 from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer
-from PySide6.QtGui import (QAction, QColor, QFont, QGuiApplication, QIcon,
-                           QKeySequence, QPainter, QPixmap, QShortcut)
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog,
-                               QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
-                               QGroupBox, QHBoxLayout, QLabel, QListWidget,
-                               QListWidgetItem, QMainWindow, QMessageBox,
-                               QPushButton, QSlider, QSpinBox, QSplitter,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtGui import QAction, QColor, QGuiApplication, QKeySequence, QShortcut
+from PySide6.QtMultimedia import QMediaPlayer
+from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox, QFileDialog,
+                               QHBoxLayout, QLabel, QMainWindow, QMessageBox,
+                               QPushButton, QScrollArea, QSlider, QSpinBox,
+                               QSplitter, QToolButton, QVBoxLayout, QWidget)
 
-from . import APP_NAME, __version__, imageproc
+from . import APP_NAME, __version__
 from .editor import ImageEditDialog
-from .model import (FIT_MODES, IMAGE_EXT, PROJECT_EXT, TRANSITIONS, VIDEO_EXT,
-                    MediaItem, Project, media_kind)
+from .model import (IMAGE_EXT, PROJECT_EXT, TRANSITIONS, VIDEO_EXT, MediaItem,
+                    Project, media_kind)
 from .output import OutputEngine, OutputWindow, SceneView
+from .widgets import (C_LIVE, C_PREVIEW, FlowLayout, InputTile, ItemDialog,
+                      VideoBar)
 
-THUMB = QSize(128, 72)
-LIVE_COLOR = QColor(170, 30, 30)
+# Orta sütundaki geçiş butonları: (etiket, geçiş türü, kısayol)
+TRANSITION_BUTTONS = [
+    ("Kes", "cut", "Return"),
+    ("Fade", "fade", "F"),
+    ("Wipe", "wipe", "W"),
+    ("Kaydır", "slide_left", "S"),
+    ("Zoom", "zoom", "Z"),
+]
+
+SHORTCUT_HELP = """<b>Kısayollar</b><br>
+<b>Tıkla</b>: önizlemeye al &nbsp; <b>Çift tık</b>: Hızlı Geçiş ile yayına al<br>
+<b>1-9</b>: o girişi önizlemeye al &nbsp; <b>Ctrl+1-9</b>: doğrudan yayına al<br>
+<b>Space</b>: Hızlı Geçiş (önizleme → yayın)<br>
+<b>Enter</b>: Kes &nbsp; <b>F</b>: Fade &nbsp; <b>W</b>: Wipe &nbsp; <b>S</b>: Kaydır &nbsp; <b>Z</b>: Zoom<br>
+<b>B</b>: Siyah ekran (FTB) aç/kapa<br>
+<b>→ / ←</b>: sıradaki / önceki girişi yayına al<br>
+<b>K</b>: yayındaki videoyu duraklat/oynat &nbsp; <b>M</b>: yayın sesini kapat/aç<br>
+<b>F11</b>: tam ekran çıkışı aç/kapa (çıkış ekranında Esc kapatır)<br>
+<b>Ctrl+S / Ctrl+O / Ctrl+N</b>: kaydet / aç / yeni proje"""
+
+STYLE = """
+QWidget { font-size: 9pt; }
+QPushButton, QToolButton { background:#3a3a3e; border:1px solid #4a4a50; border-radius:3px; padding:4px 8px; color:#eee; }
+QPushButton:hover, QToolButton:hover { background:#4a4a52; }
+QPushButton:pressed, QToolButton:pressed { background:#2a2a2e; }
+QPushButton:checked, QToolButton:checked { background:#1f6f3a; border-color:#2e9e44; }
+QPushButton:disabled, QToolButton:disabled { color:#777; }
+QPushButton#trans { min-height:30px; font-weight:bold; }
+QPushButton#quick { min-height:40px; font-weight:bold; background:#1f5fa8; border-color:#2b78d0; }
+QPushButton#ftb:checked { background:#a31515; border-color:#d02020; }
+QPushButton#fullscreen { font-weight:bold; padding:5px 16px; }
+QPushButton#fullscreen:checked { background:#2e9e44; }
+QScrollArea { border:none; }
+QSlider::groove:horizontal { height:6px; background:#444; border-radius:3px; }
+QSlider::sub-page:horizontal { background:#2b78d0; border-radius:3px; }
+QSlider::handle:horizontal { background:#ddd; width:12px; margin:-5px 0; border-radius:6px; }
+"""
 
 
-def make_thumb(item: MediaItem) -> QIcon:
-    pm = QPixmap(THUMB)
-    pm.fill(QColor("black"))
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.SmoothPixmapTransform)
-    if item.kind == "color":
-        p.fillRect(pm.rect(), QColor(item.color))
-    elif not item.exists:
-        p.setPen(QColor("#ff6666"))
-        p.drawText(pm.rect(), Qt.AlignCenter, "DOSYA YOK")
-    elif item.kind == "image":
-        img = imageproc.render(item.path, item.edits, max_side=320)
-        if not img.isNull():
-            s = img.scaled(THUMB, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            p.drawImage((THUMB.width() - s.width()) // 2, (THUMB.height() - s.height()) // 2, s)
-    else:
-        p.fillRect(pm.rect(), QColor(35, 45, 70))
-        p.setPen(QColor("white"))
-        f = QFont(); f.setPointSize(20); p.setFont(f)
-        p.drawText(pm.rect(), Qt.AlignCenter, "▶")
-        f.setPointSize(7); p.setFont(f)
-        p.drawText(pm.rect().adjusted(4, 0, 0, -2), Qt.AlignLeft | Qt.AlignBottom, "VİDEO")
-    p.end()
-    return QIcon(pm)
-
-
-class PlaylistWidget(QListWidget):
-    """Sürükle-bırak ile sıralanabilen, dosya bırakılabilen liste."""
+class TileArea(QWidget):
+    """Kutucukların durduğu, dosya bırakılabilen alan."""
 
     def __init__(self, main: "MainWindow"):
         super().__init__()
         self.main = main
-        self.setIconSize(THUMB)
-        self.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.setDragDropMode(QAbstractItemView.InternalMove)
-        self.setDefaultDropAction(Qt.MoveAction)
         self.setAcceptDrops(True)
-        self.setSpacing(2)
+        self.flow = FlowLayout(self)
+        self.hint = QLabel("Görsel veya videoları buraya sürükleyip bırakın ya da “+ Medya Ekle”ye tıklayın.")
+        self.hint.setStyleSheet("color:#888;padding:20px;")
 
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():
             e.acceptProposedAction()
-        else:
-            super().dragEnterEvent(e)
-
-    def dragMoveEvent(self, e):
-        if e.mimeData().hasUrls():
-            e.acceptProposedAction()
-        else:
-            super().dragMoveEvent(e)
 
     def dropEvent(self, e):
-        if e.mimeData().hasUrls():
-            paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
-            proj = [p for p in paths if p.lower().endswith(PROJECT_EXT)]
-            if proj:
-                self.main.open_project(proj[0])
-            else:
-                self.main.add_files(paths)
-            e.acceptProposedAction()
+        paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        proj = [p for p in paths if p.lower().endswith(PROJECT_EXT)]
+        if proj:
+            self.main.open_project(proj[0])
         else:
-            super().dropEvent(e)
-            self.main.sync_order_from_list()
+            self.main.add_files(paths)
+        e.acceptProposedAction()
 
 
 class MainWindow(QMainWindow):
@@ -95,136 +90,156 @@ class MainWindow(QMainWindow):
         self.project = Project()
         self.path: str | None = None
         self.dirty = False
+        self.preview_id: str | None = None
         self.live_id: str | None = None
-        self._binding = False
+        self.ftb_restore: str | None = None
+        self.tiles: dict[str, InputTile] = {}
+        self._loading = False
 
-        self.engine = OutputEngine()
-        self.engine.itemFinished.connect(self._on_video_finished)
-        self.engine.error.connect(lambda m: self.statusBar().showMessage(m, 8000))
-        self.output_win = OutputWindow(self.engine)
-        self.output_win.escapePressed.connect(self.close_output)
+        self.prog = OutputEngine(audio_enabled=True)
+        self.prev = OutputEngine(audio_enabled=False)
+        self.prog.itemFinished.connect(self._on_video_finished)
+        self.prog.error.connect(lambda m: self.statusBar().showMessage(m, 8000))
+        self.output_win = OutputWindow(self.prog)
+        self.output_win.escapePressed.connect(lambda: self.btn_full.setChecked(False))
 
         self.adv_timer = QTimer(self, singleShot=True)
-        self.adv_timer.timeout.connect(self.next_item)
+        self.adv_timer.timeout.connect(self.next_live)
 
+        self.setStyleSheet(STYLE)
         self._build_ui()
         self._build_menus()
-        self._binding = True
-        self.cb_auto.setChecked(self.project.auto_advance)
-        self.cb_loop.setChecked(self.project.loop_playlist)
-        self._binding = False
+        self._build_shortcuts()
+        self._load_settings_into_ui()
         self._refresh_screens()
-        QGuiApplication.instance().screenAdded.connect(lambda *_: self._refresh_screens())
-        QGuiApplication.instance().screenRemoved.connect(lambda *_: self._refresh_screens())
-        self.resize(1280, 800)
+        app = QGuiApplication.instance()
+        app.screenAdded.connect(lambda *_: self._refresh_screens())
+        app.screenRemoved.connect(lambda *_: self._refresh_screens())
+        self.resize(1400, 860)
+        self._rebuild_tiles()
         self._update_title()
 
     # ================================================================ UI
     def _build_ui(self):
-        self.list = PlaylistWidget(self)
-        self.list.currentRowChanged.connect(self._bind_props)
-        self.list.itemDoubleClicked.connect(lambda *_: self.take_selected())
-        self.list.model().rowsMoved.connect(lambda *_: self.sync_order_from_list())
+        # --- üst çubuk
+        top = QHBoxLayout()
+        for text, fn, tip in (("Yeni", self.new_project, "Ctrl+N"), ("Aç", self.open_dialog, "Ctrl+O"),
+                              ("Kaydet", self.save, "Ctrl+S"), ("Farklı Kaydet", self.save_as, "Ctrl+Shift+S")):
+            b = QPushButton(text); b.setToolTip(tip); b.clicked.connect(fn); b.setFocusPolicy(Qt.NoFocus)
+            top.addWidget(b)
+        top.addStretch(1)
+        top.addWidget(QLabel("Çıkış ekranı:"))
+        self.screen_combo = QComboBox(); self.screen_combo.setMinimumWidth(240)
+        self.screen_combo.currentIndexChanged.connect(self._screen_changed)
+        top.addWidget(self.screen_combo)
+        self.btn_full = QPushButton("TAM EKRAN (F11)"); self.btn_full.setObjectName("fullscreen")
+        self.btn_full.setCheckable(True); self.btn_full.setFocusPolicy(Qt.NoFocus)
+        self.btn_full.toggled.connect(self._toggle_output)
+        top.addWidget(self.btn_full)
+        b = QPushButton("?"); b.setToolTip("Kısayollar"); b.clicked.connect(self.about); b.setFocusPolicy(Qt.NoFocus)
+        top.addWidget(b)
 
-        left = QWidget(); lv = QVBoxLayout(left); lv.setContentsMargins(0, 0, 0, 0)
-        lv.addWidget(QLabel("<b>Oynatma Listesi</b>  (dosyaları buraya sürükleyin, çift tık = yayına al)"))
-        lv.addWidget(self.list, 1)
-        hb = QHBoxLayout()
-        for text, fn in (("+ Medya Ekle", self.add_dialog), ("+ Renk", self.add_color),
-                         ("Kaldır", self.remove_selected), ("▲", lambda: self.move_selected(-1)),
-                         ("▼", lambda: self.move_selected(1))):
-            b = QPushButton(text); b.clicked.connect(fn); hb.addWidget(b)
-        lv.addLayout(hb)
+        # --- önizleme
+        self.prev_header = QLabel(); self.prev_header.setFixedHeight(22)
+        self.prev_header.setStyleSheet(f"background:{C_PREVIEW};color:white;font-weight:bold;padding-left:6px;")
+        self.prev_view = SceneView(self.prev)
+        self.prev_view.setMinimumSize(320, 180)
+        self.prev_bar = VideoBar(self.prev)
+        pcol = QVBoxLayout(); pcol.setSpacing(3)
+        pcol.addWidget(self.prev_header); pcol.addWidget(self.prev_view, 1); pcol.addWidget(self.prev_bar)
 
-        # --- Program önizleme + kontroller
-        self.preview = SceneView(self.engine)
-        self.preview.setMinimumSize(480, 270)
-        self.live_label = QLabel("YAYINDA: —")
-        self.live_label.setStyleSheet("color:#ff5555;font-weight:bold;")
+        # --- yayın
+        self.prog_header = QLabel(); self.prog_header.setFixedHeight(22)
+        self.prog_header.setStyleSheet(f"background:{C_LIVE};color:white;font-weight:bold;padding-left:6px;")
+        self.prog_view = SceneView(self.prog)
+        self.prog_view.setMinimumSize(320, 180)
+        self.prog_bar = VideoBar(self.prog)
+        audio = QHBoxLayout()
+        self.btn_mute = QToolButton(); self.btn_mute.setText("🔊 Ses"); self.btn_mute.setCheckable(True)
+        self.btn_mute.setToolTip("Yayın sesini kapat/aç (M)"); self.btn_mute.setFocusPolicy(Qt.NoFocus)
+        self.btn_mute.toggled.connect(self._master_mute)
+        self.vol = QSlider(Qt.Horizontal); self.vol.setRange(0, 100); self.vol.setMaximumWidth(160)
+        self.vol.setToolTip("Ana ses seviyesi"); self.vol.valueChanged.connect(self._master_volume)
+        self.vol_lbl = QLabel("100%"); self.vol_lbl.setMinimumWidth(36)
+        self.cb_auto = QCheckBox("Otomatik playlist"); self.cb_auto.setToolTip(
+            "Açıkken görseller kendi süresi kadar kalır, videolar bitince sıradakine geçilir. Kapalıyken ekran sabit kalır.")
+        self.cb_auto.toggled.connect(self._opt_changed)
+        self.cb_loop = QCheckBox("Döngü"); self.cb_loop.setToolTip("Playlist sona gelince başa dön")
+        self.cb_loop.toggled.connect(self._opt_changed)
+        self.def_dur = QSpinBox(); self.def_dur.setRange(1, 3600); self.def_dur.setSuffix(" sn")
+        self.def_dur.setToolTip("Yeni eklenen görsellerin playlist süresi"); self.def_dur.valueChanged.connect(self._opt_changed)
+        for w in (self.btn_mute, self.vol, self.vol_lbl):
+            audio.addWidget(w)
+        audio.addSpacing(16)
+        for w in (self.cb_auto, QLabel("Görsel süresi:"), self.def_dur, self.cb_loop):
+            audio.addWidget(w)
+        audio.addStretch(1)
+        gcol = QVBoxLayout(); gcol.setSpacing(3)
+        gcol.addWidget(self.prog_header); gcol.addWidget(self.prog_view, 1); gcol.addWidget(self.prog_bar); gcol.addLayout(audio)
 
-        ctrl = QHBoxLayout()
-        self.btn_prev = QPushButton("⏮ Önceki"); self.btn_prev.clicked.connect(self.prev_item)
-        self.btn_take = QPushButton("● YAYINA AL"); self.btn_take.clicked.connect(self.take_selected)
-        self.btn_take.setStyleSheet("background:#b71c1c;color:white;font-weight:bold;padding:6px 14px;")
-        self.btn_next = QPushButton("Sonraki ⏭"); self.btn_next.clicked.connect(self.next_item)
-        self.btn_black = QPushButton("■ Siyah"); self.btn_black.clicked.connect(self.to_black)
-        self.btn_pause = QPushButton("⏯ Video Duraklat"); self.btn_pause.clicked.connect(self.engine.toggle_pause)
-        for b in (self.btn_prev, self.btn_take, self.btn_next, self.btn_black, self.btn_pause):
-            ctrl.addWidget(b)
-
-        opts = QHBoxLayout()
-        self.cb_auto = QCheckBox("Otomatik ilerle"); self.cb_auto.toggled.connect(self._opt_changed)
-        self.cb_loop = QCheckBox("Listeyi döngüye al"); self.cb_loop.toggled.connect(self._opt_changed)
-        opts.addWidget(self.cb_auto); opts.addWidget(self.cb_loop); opts.addStretch(1)
-
-        outbox = QHBoxLayout()
-        self.screen_combo = QComboBox(); self.screen_combo.currentIndexChanged.connect(self._screen_changed)
-        self.btn_output = QPushButton("Çıkışı Aç (F11)"); self.btn_output.setCheckable(True)
-        self.btn_output.toggled.connect(self._toggle_output)
-        outbox.addWidget(QLabel("Çıkış ekranı:")); outbox.addWidget(self.screen_combo, 1)
-        outbox.addWidget(self.btn_output)
-
-        # --- Özellikler
-        props = QGroupBox("Seçili Öğe Ayarları")
-        pf = QFormLayout(props)
-        self.p_name = QLabel("—"); self.p_name.setWordWrap(True)
-        self.p_duration = QDoubleSpinBox(); self.p_duration.setRange(0, 36000); self.p_duration.setSuffix(" sn")
-        self.p_duration.setToolTip("Görsel ekranda bu kadar kalır, sonra otomatik geçer. 0 = elle geç.")
-        self.p_trans = QComboBox()
+        # --- orta: geçişler
+        mid = QVBoxLayout(); mid.setSpacing(5)
+        self.quick_combo = QComboBox()
         for k, v in TRANSITIONS:
-            self.p_trans.addItem(v, k)
-        self.p_trans_ms = QSpinBox(); self.p_trans_ms.setRange(0, 10000); self.p_trans_ms.setSingleStep(100); self.p_trans_ms.setSuffix(" ms")
-        self.p_fit = QComboBox()
-        for k, v in FIT_MODES:
-            self.p_fit.addItem(v, k)
-        self.p_loop = QCheckBox("Videoyu döngüde oynat")
-        self.p_vol = QSlider(Qt.Horizontal); self.p_vol.setRange(0, 100)
-        self.btn_edit = QPushButton("🖉 Görseli Düzenle (kırp, döndür, renk)…"); self.btn_edit.clicked.connect(self.edit_selected)
-        self.btn_color = QPushButton("Rengi Değiştir…"); self.btn_color.clicked.connect(self.change_color)
-        self.btn_apply_all = QPushButton("Geçişi tüm öğelere uygula"); self.btn_apply_all.clicked.connect(self.apply_transition_all)
-        pf.addRow("Dosya:", self.p_name)
-        pf.addRow("Süre:", self.p_duration)
-        pf.addRow("Geçiş:", self.p_trans)
-        pf.addRow("Geçiş süresi:", self.p_trans_ms)
-        pf.addRow("Ekrana yerleşim:", self.p_fit)
-        pf.addRow("", self.p_loop)
-        pf.addRow("Ses:", self.p_vol)
-        pf.addRow(self.btn_edit)
-        pf.addRow(self.btn_color)
-        pf.addRow(self.btn_apply_all)
-        for w in (self.p_duration, self.p_trans_ms):
-            w.valueChanged.connect(self._props_changed)
-        for w in (self.p_trans, self.p_fit):
-            w.currentIndexChanged.connect(self._props_changed)
-        self.p_loop.toggled.connect(self._props_changed)
-        self.p_vol.valueChanged.connect(self._props_changed)
-        props.setEnabled(False)
-        self.props_box = props
+            if k != "cut":
+                self.quick_combo.addItem(v, k)
+        self.quick_combo.setToolTip("Hızlı Geçiş türü"); self.quick_combo.currentIndexChanged.connect(self._opt_changed)
+        self.btn_quick = QPushButton("HIZLI GEÇİŞ\n(Space)"); self.btn_quick.setObjectName("quick")
+        self.btn_quick.clicked.connect(lambda: self.transition(None))
+        mid.addWidget(QLabel("Hızlı Geçiş türü:")); mid.addWidget(self.quick_combo); mid.addWidget(self.btn_quick)
+        mid.addSpacing(6)
+        for label, kind, key in TRANSITION_BUTTONS:
+            b = QPushButton(f"{label}  ({'Enter' if key == 'Return' else key})"); b.setObjectName("trans")
+            b.clicked.connect(lambda _=False, k=kind: self.transition(k))
+            mid.addWidget(b)
+        mid.addSpacing(6)
+        self.btn_ftb = QPushButton("SİYAH / FTB  (B)"); self.btn_ftb.setObjectName("ftb"); self.btn_ftb.setCheckable(True)
+        self.btn_ftb.clicked.connect(lambda: self._apply_ftb())
+        mid.addWidget(self.btn_ftb)
+        mid.addSpacing(6)
+        mid.addWidget(QLabel("Geçiş süresi:"))
+        self.trans_ms = QSpinBox(); self.trans_ms.setRange(0, 10000); self.trans_ms.setSingleStep(100); self.trans_ms.setSuffix(" ms")
+        self.trans_ms.valueChanged.connect(self._opt_changed)
+        mid.addWidget(self.trans_ms)
+        mid.addStretch(1)
+        for w in (self.quick_combo, self.trans_ms):
+            w.setFocusPolicy(Qt.ClickFocus)
+        midw = QWidget(); midw.setLayout(mid); midw.setFixedWidth(150)
+        for b in midw.findChildren(QPushButton):
+            b.setFocusPolicy(Qt.NoFocus)
 
-        right = QWidget(); rv = QVBoxLayout(right); rv.setContentsMargins(0, 0, 0, 0)
-        rv.addWidget(QLabel("<b>Program (Çıkış Önizleme)</b>"))
-        rv.addWidget(self.preview, 3)
-        rv.addWidget(self.live_label)
-        rv.addLayout(ctrl); rv.addLayout(opts); rv.addLayout(outbox)
-        rv.addWidget(props, 2)
+        monitors = QHBoxLayout()
+        pw = QWidget(); pw.setLayout(pcol)
+        gw = QWidget(); gw.setLayout(gcol)
+        monitors.addWidget(pw, 1); monitors.addWidget(midw); monitors.addWidget(gw, 1)
+        upper = QWidget(); uv = QVBoxLayout(upper); uv.setContentsMargins(6, 6, 6, 0)
+        uv.addLayout(top); uv.addLayout(monitors, 1)
 
-        split = QSplitter(Qt.Horizontal)
-        split.addWidget(left); split.addWidget(right)
-        split.setStretchFactor(0, 2); split.setStretchFactor(1, 3)
+        # --- alt: girişler
+        bar = QHBoxLayout()
+        for text, fn in (("+ Medya Ekle", self.add_dialog), ("+ Klasör", self.add_folder), ("+ Renk", self.add_color)):
+            b = QPushButton(text); b.clicked.connect(fn); b.setFocusPolicy(Qt.NoFocus); bar.addWidget(b)
+        bar.addStretch(1)
+        self.cb_click_live = QCheckBox("Tek tıkla doğrudan yayına al")
+        self.cb_click_live.setToolTip("Açıkken kutucuğa tek tıklamak önizlemeyi atlayıp Hızlı Geçiş ile yayına alır")
+        self.cb_click_live.toggled.connect(self._opt_changed)
+        bar.addWidget(self.cb_click_live)
+        self.tile_area = TileArea(self)
+        scroll = QScrollArea(); scroll.setWidgetResizable(True); scroll.setWidget(self.tile_area)
+        lower = QWidget(); lv = QVBoxLayout(lower); lv.setContentsMargins(6, 0, 6, 0)
+        lv.addLayout(bar); lv.addWidget(scroll, 1)
+
+        split = QSplitter(Qt.Vertical)
+        split.addWidget(upper); split.addWidget(lower)
+        split.setStretchFactor(0, 3); split.setStretchFactor(1, 2)
+        lower.setMinimumHeight(200)
+        split.setSizes([540, 300])
         self.setCentralWidget(split)
-
-        for key, fn in (("Ctrl+Right", self.next_item), ("Ctrl+Left", self.prev_item),
-                        ("Ctrl+Return", self.take_selected), ("Ctrl+B", self.to_black),
-                        ("Ctrl+Space", self.engine.toggle_pause),
-                        ("F11", lambda: self.btn_output.toggle()), ("Delete", self.remove_selected)):
-            QShortcut(QKeySequence(key), self, activated=fn)
-        # Çıkış penceresi odaktayken de kısayollar çalışsın
-        for key, fn in (("Ctrl+Right", self.next_item), ("Ctrl+Left", self.prev_item),
-                        ("Ctrl+B", self.to_black), ("Ctrl+Space", self.engine.toggle_pause)):
-            QShortcut(QKeySequence(key), self.output_win, activated=fn)
+        self._update_headers()
 
     def _build_menus(self):
         m = self.menuBar().addMenu("&Dosya")
+
         def act(menu, text, fn, key=None):
             a = QAction(text, self); a.triggered.connect(fn)
             if key:
@@ -238,13 +253,86 @@ class MainWindow(QMainWindow):
         act(m, "Farklı Kaydet…", self.save_as, QKeySequence("Ctrl+Shift+S"))
         m.addSeparator()
         act(m, "Çıkış", self.close, QKeySequence("Ctrl+Q"))
-        mm = self.menuBar().addMenu("&Medya")
+        mm = self.menuBar().addMenu("&Girişler")
         act(mm, "Medya Ekle…", self.add_dialog, QKeySequence("Ctrl+I"))
         act(mm, "Klasör Ekle…", self.add_folder)
         act(mm, "Düz Renk Ekle…", self.add_color)
-        act(mm, "Seçili Görseli Düzenle…", self.edit_selected, QKeySequence("Ctrl+E"))
+        act(mm, "Önizlemedeki görseli düzenle…", lambda: self.edit_image(self.preview_id), QKeySequence("Ctrl+E"))
+        act(mm, "Önizlemedeki girişi kaldır", lambda: self.remove_item(self.preview_id))
         hm = self.menuBar().addMenu("&Yardım")
-        act(hm, "Hakkında / Kısayollar", self.about)
+        act(hm, "Kısayollar / Hakkında", self.about)
+
+    def _build_shortcuts(self):
+        def sc(key, fn):
+            def guarded():
+                if QApplication.activeModalWidget() is None:
+                    fn()
+            s = QShortcut(QKeySequence(key), self, activated=guarded)
+            s.setContext(Qt.ApplicationShortcut)
+        sc("Space", lambda: self.transition(None))
+        for _, kind, key in TRANSITION_BUTTONS:
+            sc(key, lambda k=kind: self.transition(k))
+        sc("Enter", lambda: self.transition("cut"))
+        sc("B", self.toggle_ftb)
+        sc("Right", self.next_live)
+        sc("Left", self.prev_live)
+        sc("K", self.prog.toggle_pause)
+        sc("M", lambda: self.btn_mute.toggle())
+        sc("F11", lambda: self.btn_full.toggle())
+        for i in range(1, 10):
+            sc(str(i), lambda i=i: self._num_preview(i - 1))
+            sc(f"Ctrl+{i}", lambda i=i: self._num_live(i - 1))
+
+    # ============================================================ Ayarlar <-> UI
+    def _load_settings_into_ui(self):
+        p = self.project
+        self._loading = True
+        self.cb_auto.setChecked(p.auto_advance)
+        self.cb_loop.setChecked(p.loop_playlist)
+        self.def_dur.setValue(int(p.default_duration))
+        self.quick_combo.setCurrentIndex(max(0, self.quick_combo.findData(p.default_transition)))
+        self.trans_ms.setValue(p.default_transition_ms)
+        self.vol.setValue(p.master_volume)
+        self.btn_mute.setChecked(p.master_muted)
+        self.cb_click_live.setChecked(p.click_to_live)
+        self._loading = False
+        self._apply_master()
+
+    def _opt_changed(self, *_):
+        if self._loading:
+            return
+        p = self.project
+        p.auto_advance = self.cb_auto.isChecked()
+        p.loop_playlist = self.cb_loop.isChecked()
+        p.default_duration = float(self.def_dur.value())
+        p.default_transition = self.quick_combo.currentData()
+        p.default_transition_ms = self.trans_ms.value()
+        p.click_to_live = self.cb_click_live.isChecked()
+        if not p.auto_advance:
+            self.adv_timer.stop()
+        elif self.live_id and not self.adv_timer.isActive():
+            self._schedule_auto(self._item(self.live_id))
+        self._mark_dirty()
+
+    def _master_volume(self, v):
+        self.vol_lbl.setText(f"{v}%")
+        if not self._loading:
+            self.project.master_volume = v
+            self._mark_dirty()
+        self._apply_master()
+
+    def _master_mute(self, on):
+        self.btn_mute.setText("🔇 Sessiz" if on else "🔊 Ses")
+        if not self._loading:
+            self.project.master_muted = on
+            self._mark_dirty()
+        self._apply_master()
+
+    def _apply_master(self):
+        self.prog.master_volume = self.project.master_volume
+        self.prog.master_muted = self.project.master_muted
+        self.vol_lbl.setText(f"{self.project.master_volume}%")
+        self.prog.apply_audio()
 
     # ============================================================ Ekranlar
     def _refresh_screens(self):
@@ -255,9 +343,7 @@ class MainWindow(QMainWindow):
             g = s.geometry()
             primary = " (ana ekran)" if s == QGuiApplication.primaryScreen() else ""
             self.screen_combo.addItem(f"{i + 1}: {s.name()} {g.width()}x{g.height()}{primary}")
-        want = self.project.output_screen
-        if want >= len(screens):
-            want = len(screens) - 1
+        want = min(self.project.output_screen, len(screens) - 1)
         self.screen_combo.setCurrentIndex(max(0, want))
         self.screen_combo.blockSignals(False)
         self._apply_screen()
@@ -270,7 +356,9 @@ class MainWindow(QMainWindow):
     def _apply_screen(self):
         s = self._screen()
         g, dpr = s.geometry(), s.devicePixelRatio()
-        self.engine.set_resolution(int(g.width() * dpr), int(g.height() * dpr))
+        w, h = int(g.width() * dpr), int(g.height() * dpr)
+        self.prog.set_resolution(w, h)
+        self.prev.set_resolution(w, h)
         if self.output_win.isVisible():
             self.output_win.show_on(s)
 
@@ -285,86 +373,91 @@ class MainWindow(QMainWindow):
             if self._screen() == self.screen() and len(QGuiApplication.screens()) > 1:
                 self.statusBar().showMessage("Uyarı: çıkış, kontrol penceresiyle aynı ekranda. Kapatmak için Esc.", 6000)
             self.output_win.show_on(self._screen())
-            self.btn_output.setText("Çıkışı Kapat (F11)")
+            self.activateWindow()
         else:
             self.output_win.hide()
-            self.btn_output.setText("Çıkışı Aç (F11)")
 
-    def close_output(self):
-        self.btn_output.setChecked(False)
-
-    # ============================================================ Liste
-    def _rebuild_list(self, select: int | None = None):
-        self.list.blockSignals(True)
-        self.list.clear()
+    # ============================================================ Girişler
+    def _item(self, item_id) -> MediaItem | None:
         for it in self.project.items:
-            self.list.addItem(self._make_list_item(it))
-        self.list.blockSignals(False)
-        self._paint_live()
-        if select is not None and 0 <= select < self.list.count():
-            self.list.setCurrentRow(select)
+            if it.id == item_id:
+                return it
+        return None
+
+    def _index(self, item_id) -> int:
+        for i, it in enumerate(self.project.items):
+            if it.id == item_id:
+                return i
+        return -1
+
+    def _rebuild_tiles(self):
+        flow = self.tile_area.flow
+        while flow.count():
+            w = flow.takeAt(0).widget()
+            if w is self.tile_area.hint:
+                w.hide()
+            elif w:
+                w.setParent(None); w.deleteLater()
+        self.tiles.clear()
+        for i, it in enumerate(self.project.items):
+            t = InputTile(it, i)
+            t.clicked.connect(self.on_tile_click)
+            t.quickPlay.connect(lambda iid: self.go_live(iid, None))
+            t.cutLive.connect(lambda iid: self.go_live(iid, "cut"))
+            t.toggleMute.connect(self.toggle_mute)
+            t.toggleLoop.connect(self.toggle_loop)
+            t.openSettings.connect(self.item_settings)
+            t.removeMe.connect(self.remove_item)
+            t.moveBy.connect(self.move_item)
+            t.editImage.connect(self.edit_image)
+            flow.addWidget(t)
+            self.tiles[it.id] = t
+        if not self.project.items:
+            self.tile_area.hint.setParent(self.tile_area)
+            flow.addWidget(self.tile_area.hint)
+            self.tile_area.hint.show()
+        self._update_tile_states()
+
+    def _update_tile_states(self):
+        for iid, t in self.tiles.items():
+            t.set_state(iid == self.preview_id, iid == self.live_id)
+
+    def _update_tile(self, it: MediaItem, thumb=False):
+        t = self.tiles.get(it.id)
+        if t:
+            t.update_item(it, self._index(it.id), thumb)
+
+    def _update_headers(self):
+        p, l = self._item(self.preview_id), self._item(self.live_id)
+        pi, li = self._index(self.preview_id), self._index(self.live_id)
+        self.prev_header.setText(f"ÖNİZLEME  —  {pi + 1}. {p.name}" if p else "ÖNİZLEME  —  (bir girişe tıklayın)")
+        if self.btn_ftb.isChecked():
+            txt = "YAYIN  —  SİYAH EKRAN"
         else:
-            self._bind_props(self.list.currentRow())
-
-    def _info(self, it: MediaItem) -> str:
-        tr = dict(TRANSITIONS).get(it.transition, it.transition)
-        if it.kind == "video":
-            extra = "Video" + (" · döngü" if it.loop else "")
-        elif it.kind == "color":
-            extra = f"Renk {it.color}"
-        else:
-            extra = f"Görsel · {it.duration:g} sn" if it.duration > 0 else "Görsel · elle"
-            if not it.edits.is_default():
-                extra += " · düzenlendi"
-        return f"{it.name}\n{extra} · {tr}"
-
-    def _make_list_item(self, it: MediaItem) -> QListWidgetItem:
-        li = QListWidgetItem(make_thumb(it), self._info(it))
-        li.setData(Qt.UserRole, it.id)
-        return li
-
-    def _refresh_row(self, row: int):
-        it = self.project.items[row]
-        li = self.list.item(row)
-        li.setText(self._info(it))
-
-    def _paint_live(self):
-        for r in range(self.list.count()):
-            li = self.list.item(r)
-            live = li.data(Qt.UserRole) == self.live_id
-            li.setBackground(LIVE_COLOR if live else QColor(0, 0, 0, 0))
-
-    def sync_order_from_list(self):
-        by_id = {it.id: it for it in self.project.items}
-        order = [self.list.item(r).data(Qt.UserRole) for r in range(self.list.count())]
-        new = [by_id[i] for i in order if i in by_id]
-        if [i.id for i in new] != [i.id for i in self.project.items]:
-            self.project.items = new
-            self._mark_dirty()
-
-    def selected_item(self) -> MediaItem | None:
-        r = self.list.currentRow()
-        return self.project.items[r] if 0 <= r < len(self.project.items) else None
+            txt = f"YAYIN  —  {li + 1}. {l.name}" if l else "YAYIN  —  boş"
+        if self.cb_auto.isChecked():
+            txt += "   [otomatik playlist]"
+        self.prog_header.setText(txt)
 
     def add_files(self, paths):
         added = 0
         for p in paths:
             if os.path.isdir(p):
                 inner = sorted(os.path.join(p, f) for f in os.listdir(p))
-                self.add_files([f for f in inner if os.path.isfile(f)])
+                added += self.add_files([f for f in inner if os.path.isfile(f)]) or 0
                 continue
             kind = media_kind(p)
             if not kind:
                 continue
-            self.project.items.append(MediaItem(
-                path=os.path.abspath(p), kind=kind,
-                duration=self.project.default_duration,
-                transition=self.project.default_transition,
-                transition_ms=self.project.default_transition_ms))
+            self.project.items.append(MediaItem(path=os.path.abspath(p), kind=kind,
+                                                duration=self.project.default_duration))
             added += 1
         if added:
-            self._rebuild_list(select=len(self.project.items) - 1)
+            self._rebuild_tiles()
             self._mark_dirty()
+            if self.preview_id is None:
+                self.set_preview(self.project.items[0].id)
+        return added
 
     def add_dialog(self):
         exts = " ".join("*" + e for e in sorted(IMAGE_EXT | VIDEO_EXT))
@@ -383,82 +476,65 @@ class MainWindow(QMainWindow):
         c = QColorDialog.getColor(QColor("black"), self, "Düz Renk Seç")
         if c.isValid():
             self.project.items.append(MediaItem(path="", kind="color", name=f"Renk {c.name()}",
-                                                color=c.name(), duration=self.project.default_duration,
-                                                transition=self.project.default_transition,
-                                                transition_ms=self.project.default_transition_ms))
-            self._rebuild_list(select=len(self.project.items) - 1)
+                                                color=c.name(), duration=self.project.default_duration))
+            self._rebuild_tiles()
             self._mark_dirty()
 
-    def remove_selected(self):
-        rows = sorted({i.row() for i in self.list.selectedIndexes()}, reverse=True)
-        if not rows:
+    def remove_item(self, item_id):
+        it = self._item(item_id)
+        if not it:
             return
-        for r in rows:
-            del self.project.items[r]
-        self._rebuild_list(select=min(rows[-1], len(self.project.items) - 1))
+        self.project.items.remove(it)
+        if item_id == self.preview_id:
+            self.preview_id = None
+            self.prev.show(None, "cut")
+        self._rebuild_tiles()
+        self._update_headers()
         self._mark_dirty()
 
-    def move_selected(self, d):
-        r = self.list.currentRow()
-        n = r + d
-        if 0 <= r < len(self.project.items) and 0 <= n < len(self.project.items):
-            items = self.project.items
-            items[r], items[n] = items[n], items[r]
-            self._rebuild_list(select=n)
+    def move_item(self, item_id, d):
+        i = self._index(item_id)
+        n = i + d
+        items = self.project.items
+        if 0 <= i < len(items) and 0 <= n < len(items):
+            items[i], items[n] = items[n], items[i]
+            self._rebuild_tiles()
+            self._update_headers()
             self._mark_dirty()
 
-    # ============================================================ Özellikler
-    def _bind_props(self, row):
-        it = self.project.items[row] if 0 <= row < len(self.project.items) else None
-        self.props_box.setEnabled(it is not None)
-        if not it:
-            self.p_name.setText("—")
-            return
-        self._binding = True
-        self.p_name.setText(it.path or it.name)
-        self.p_duration.setValue(it.duration)
-        self.p_trans.setCurrentIndex(max(0, self.p_trans.findData(it.transition)))
-        self.p_trans_ms.setValue(it.transition_ms)
-        self.p_fit.setCurrentIndex(max(0, self.p_fit.findData(it.fit)))
-        self.p_loop.setChecked(it.loop)
-        self.p_vol.setValue(it.volume)
-        self.p_duration.setEnabled(it.kind != "video")
-        self.p_loop.setEnabled(it.kind == "video")
-        self.p_vol.setEnabled(it.kind == "video")
-        self.btn_edit.setEnabled(it.kind == "image")
-        self.btn_color.setVisible(it.kind == "color")
-        self._binding = False
+    def toggle_mute(self, item_id):
+        it = self._item(item_id)
+        if it:
+            it.muted = not it.muted
+            self._update_tile(it)
+            self.prog.apply_audio()
+            self._mark_dirty()
 
-    def _props_changed(self, *_):
-        if self._binding:
-            return
-        it = self.selected_item()
+    def toggle_loop(self, item_id):
+        it = self._item(item_id)
+        if it:
+            it.loop = not it.loop
+            for eng in (self.prog, self.prev):
+                if eng.item is it and eng.player:
+                    eng.player.setLoops(QMediaPlayer.Infinite if it.loop else 1)
+            self._update_tile(it)
+            self._mark_dirty()
+
+    def item_settings(self, item_id):
+        it = self._item(item_id)
         if not it:
             return
-        it.duration = self.p_duration.value()
-        it.transition = self.p_trans.currentData()
-        it.transition_ms = self.p_trans_ms.value()
-        it.fit = self.p_fit.currentData()
-        it.loop = self.p_loop.isChecked()
-        it.volume = self.p_vol.value()
-        self.project.default_transition = it.transition
-        self.project.default_transition_ms = it.transition_ms
-        if it.id == self.live_id and it.kind == "video":
-            self.engine.set_volume(it.volume)
-        self._refresh_row(self.list.currentRow())
-        self._mark_dirty()
+        dlg = ItemDialog(it, self, on_edit_image=self.edit_image)
+        if dlg.exec():
+            dlg.apply()
+            self._update_tile(it, thumb=True)
+            self._refresh_engines(it)
+            self.prog.apply_audio()
+            self._update_headers()
+            self._mark_dirty()
 
-    def apply_transition_all(self):
-        it = self.selected_item()
-        if not it:
-            return
-        for x in self.project.items:
-            x.transition, x.transition_ms = it.transition, it.transition_ms
-        self._rebuild_list(select=self.list.currentRow())
-        self._mark_dirty()
-
-    def edit_selected(self):
-        it = self.selected_item()
+    def edit_image(self, item_id):
+        it = self._item(item_id)
         if not it or it.kind != "image":
             return
         if not it.exists:
@@ -467,108 +543,134 @@ class MainWindow(QMainWindow):
         dlg = ImageEditDialog(it.path, it.edits, self)
         if dlg.exec():
             it.edits = dlg.result_edits()
-            row = self.list.currentRow()
-            self.list.item(row).setIcon(make_thumb(it))
-            self._refresh_row(row)
-            self._mark_dirty()
-            if it.id == self.live_id:
-                self.engine.show(it, "fade", 300)
-
-    def change_color(self):
-        it = self.selected_item()
-        if not it or it.kind != "color":
-            return
-        c = QColorDialog.getColor(QColor(it.color), self, "Renk Seç")
-        if c.isValid():
-            it.color, it.name = c.name(), f"Renk {c.name()}"
-            row = self.list.currentRow()
-            self.list.item(row).setIcon(make_thumb(it))
-            self._refresh_row(row)
+            self._update_tile(it, thumb=True)
+            self._refresh_engines(it)
             self._mark_dirty()
 
-    def _opt_changed(self, *_):
-        if self._binding:
-            return
-        self.project.auto_advance = self.cb_auto.isChecked()
-        self.project.loop_playlist = self.cb_loop.isChecked()
-        if not self.project.auto_advance:
-            self.adv_timer.stop()
-        self._mark_dirty()
+    def _refresh_engines(self, it):
+        for eng in (self.prev, self.prog):
+            if eng.item is it:
+                eng.refresh_current()
 
-    # ============================================================ Yayın
-    def _index_of(self, item_id):
-        for i, it in enumerate(self.project.items):
-            if it.id == item_id:
-                return i
-        return -1
+    # ============================================================ Önizleme / Yayın
+    def on_tile_click(self, item_id):
+        if self.project.click_to_live:
+            self.set_preview(item_id)
+            self.go_live(item_id, None)
+        else:
+            self.set_preview(item_id)
 
-    def go_live(self, idx: int):
-        if not (0 <= idx < len(self.project.items)):
+    def set_preview(self, item_id):
+        it = self._item(item_id)
+        if not it:
             return
-        it = self.project.items[idx]
+        self.preview_id = item_id
+        self.project.current_index = self._index(item_id)
+        if it.exists:
+            self.prev.show(it, "cut")
+        self._update_tile_states()
+        self._update_headers()
+
+    def transition(self, kind):
+        """Önizlemedeki girişi yayına al."""
+        if self.preview_id is None:
+            self.statusBar().showMessage("Önce bir girişe tıklayıp önizlemeye alın.", 3000)
+            return
+        start = 0
+        if self.prev.item and self.prev.item.id == self.preview_id and self.prev.player:
+            start = self.prev.player.position()
+        self.go_live(self.preview_id, kind, start)
+
+    def go_live(self, item_id, kind=None, start_pos=0):
+        it = self._item(item_id)
+        if not it:
+            return
         if not it.exists:
-            self.statusBar().showMessage(f"Dosya bulunamadı, atlanıyor: {it.path}", 5000)
+            self.statusBar().showMessage(f"Dosya bulunamadı: {it.path}", 5000)
             return
+        kind = kind or self.project.default_transition
         self.adv_timer.stop()
-        self.engine.show(it)
-        self.live_id = it.id
-        self.project.current_index = idx
-        self.live_label.setText(f"YAYINDA: {idx + 1}. {it.name}")
-        self._paint_live()
-        if self.project.auto_advance and it.kind != "video" and it.duration > 0:
-            self.adv_timer.start(int(it.duration * 1000) + max(0, it.transition_ms))
+        if self.btn_ftb.isChecked():
+            self.btn_ftb.setChecked(False)
+        self.prog.show(it, kind, self.project.default_transition_ms, start_pos)
+        self.live_id = item_id
+        self._update_tile_states()
+        self._update_headers()
+        self._schedule_auto(it)
 
-    def take_selected(self):
-        r = self.list.currentRow()
-        if r < 0 and self.project.items:
-            r = 0
-        self.go_live(r)
+    def _schedule_auto(self, it):
+        if it and self.project.auto_advance and it.kind != "video" and it.duration > 0:
+            self.adv_timer.start(int(it.duration * 1000) + max(0, self.project.default_transition_ms))
 
-    def _step_index(self, d):
-        n = len(self.project.items)
-        if n == 0:
-            return -1
-        cur = self._index_of(self.live_id)
+    def _neighbour(self, d):
+        items = self.project.items
+        n = len(items)
+        if not n:
+            return None
+        cur = self._index(self.live_id)
+        if cur < 0:
+            cur = self._index(self.preview_id) - d if self.preview_id else -1 if d > 0 else n
         for _ in range(n):
-            cur = cur + d
+            cur += d
             if cur >= n or cur < 0:
                 if not self.project.loop_playlist:
-                    return -1
+                    return None
                 cur %= n
-            if self.project.items[cur].exists:
-                return cur
-        return -1
+            if items[cur].exists:
+                return items[cur].id
+        return None
 
-    def next_item(self):
-        i = self._step_index(1)
-        if i >= 0:
-            self.go_live(i)
-            self.list.setCurrentRow(i)
+    def next_live(self):
+        iid = self._neighbour(1)
+        if iid:
+            self.go_live(iid, None)
         else:
             self.adv_timer.stop()
 
-    def prev_item(self):
-        i = self._step_index(-1)
-        if i >= 0:
-            self.go_live(i)
-            self.list.setCurrentRow(i)
+    def prev_live(self):
+        iid = self._neighbour(-1)
+        if iid:
+            self.go_live(iid, None)
 
-    def to_black(self):
-        self.adv_timer.stop()
-        self.engine.black(600)
-        self.live_id = None
-        self.live_label.setText("YAYINDA: Siyah ekran")
-        self._paint_live()
+    def _num_preview(self, i):
+        if 0 <= i < len(self.project.items):
+            self.set_preview(self.project.items[i].id)
+
+    def _num_live(self, i):
+        if 0 <= i < len(self.project.items):
+            self.go_live(self.project.items[i].id, None)
+
+    def toggle_ftb(self):
+        self.btn_ftb.setChecked(not self.btn_ftb.isChecked())
+        self._apply_ftb()
+
+    def _apply_ftb(self):
+        if self.btn_ftb.isChecked():
+            self.adv_timer.stop()
+            self.ftb_restore = self.live_id
+            self.prog.black(self.project.default_transition_ms or 600)
+        else:
+            it = self._item(self.ftb_restore)
+            if it and it.exists:
+                self.prog.show(it, "fade", self.project.default_transition_ms or 600)
+                self.live_id = it.id
+                self._schedule_auto(it)
+            self.ftb_restore = None
+        self._update_tile_states()
+        self._update_headers()
 
     def _on_video_finished(self):
         if self.project.auto_advance:
-            self.next_item()
+            self.next_live()
 
     # ============================================================ Proje
     def _mark_dirty(self):
+        if self._loading:
+            return
         if not self.dirty:
             self.dirty = True
             self._update_title()
+        self._update_headers()
 
     def _update_title(self):
         name = os.path.basename(self.path) if self.path else "Adsız proje"
@@ -584,24 +686,25 @@ class MainWindow(QMainWindow):
         return r == QMessageBox.Discard
 
     def _load_project_into_ui(self):
-        self._binding = True
-        self.cb_auto.setChecked(self.project.auto_advance)
-        self.cb_loop.setChecked(self.project.loop_playlist)
-        self._binding = False
-        self.live_id = None
         self.adv_timer.stop()
-        self.engine.black(0)
-        self.live_label.setText("YAYINDA: —")
+        self.preview_id = self.live_id = self.ftb_restore = None
+        self._loading = True
+        self.btn_ftb.setChecked(False)
+        self._loading = False
+        self.prog.show(None, "cut")
+        self.prev.show(None, "cut")
+        self._load_settings_into_ui()
         self._refresh_screens()
+        self._rebuild_tiles()
         ci = self.project.current_index
-        self._rebuild_list(select=ci if 0 <= ci < len(self.project.items) else 0)
+        if self.project.items:
+            self.set_preview(self.project.items[ci if 0 <= ci < len(self.project.items) else 0].id)
+        self._update_headers()
 
     def new_project(self):
         if not self._confirm_discard():
             return
         self.project = Project()
-        if len(QGuiApplication.screens()) < 2:
-            self.project.output_screen = 0
         self.path = None
         self.dirty = False
         self._load_project_into_ui()
@@ -624,9 +727,10 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, APP_NAME, f"Proje açılamadı:\n{e}")
             return
         self.path = os.path.abspath(path)
+        self.settings.setValue("last_proj_dir", os.path.dirname(self.path))
+        self._load_project_into_ui()
         self.dirty = False
         self._add_recent(self.path)
-        self._load_project_into_ui()
         self._update_title()
         missing = [it.path for it in self.project.items if not it.exists]
         if missing:
@@ -658,17 +762,17 @@ class MainWindow(QMainWindow):
         self.settings.setValue("last_proj_dir", os.path.dirname(self.path))
         return self.save()
 
+    def _recent(self):
+        rec = self.settings.value("recent", []) or []
+        return [rec] if isinstance(rec, str) else list(rec)
+
     def _add_recent(self, path):
-        rec = [p for p in (self.settings.value("recent", []) or []) if p != path]
-        if isinstance(rec, str):
-            rec = [rec]
+        rec = [p for p in self._recent() if p != path]
         self.settings.setValue("recent", ([path] + rec)[:10])
 
     def _fill_recent(self):
         self.recent_menu.clear()
-        rec = self.settings.value("recent", []) or []
-        if isinstance(rec, str):
-            rec = [rec]
+        rec = self._recent()
         for p in rec:
             a = self.recent_menu.addAction(p)
             a.triggered.connect(lambda _=False, p=p: self.open_project(p))
@@ -676,20 +780,14 @@ class MainWindow(QMainWindow):
             self.recent_menu.addAction("(boş)").setEnabled(False)
 
     def about(self):
-        QMessageBox.information(self, APP_NAME, f"""<b>{APP_NAME} {__version__}</b> – açık kaynak yansıtma programı<br><br>
-<b>Kısayollar</b><br>
-Çift tık / Ctrl+Enter: Seçili öğeyi yayına al<br>
-Ctrl+→ / Ctrl+←: Sonraki / önceki<br>
-Ctrl+B: Siyah ekran<br>
-Ctrl+Space: Videoyu duraklat/devam<br>
-F11: Çıkış penceresini aç/kapat (çıkışta Esc kapatır)<br>
-Ctrl+E: Seçili görseli düzenle<br>
-Ctrl+S / Ctrl+O: Projeyi kaydet / aç""")
+        QMessageBox.information(self, APP_NAME,
+                                f"<b>{APP_NAME} {__version__}</b> – açık kaynak yansıtma programı<br><br>{SHORTCUT_HELP}")
 
     def closeEvent(self, e):
         if not self._confirm_discard():
             e.ignore()
             return
         self.output_win.close()
-        self.engine.black(0)
+        self.prog.show(None, "cut")
+        self.prev.show(None, "cut")
         e.accept()

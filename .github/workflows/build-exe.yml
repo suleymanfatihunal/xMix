@@ -2,8 +2,9 @@ name: Windows exe
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -13,8 +14,18 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pyinstaller
-      - run: pyinstaller --noconfirm --windowed --name xMix main.py
-      - uses: actions/upload-artifact@v4
+      - run: pyinstaller --noconfirm --onefile --windowed --name xMix main.py
+      - name: Sürüm bilgisi
+        id: ver
+        shell: bash
+        run: echo "v=$(python -c 'import xmix;print(xmix.__version__)')" >> "$GITHUB_OUTPUT"
+      - name: Release yayınla
+        uses: softprops/action-gh-release@v2
         with:
-          name: xMix-windows
-          path: dist/xMix
+          tag_name: v${{ steps.ver.outputs.v }}-build${{ github.run_number }}
+          name: xMix ${{ steps.ver.outputs.v }} (derleme ${{ github.run_number }})
+          body: |
+            **İndir:** aşağıdaki `xMix.exe` dosyası. Kurulum gerekmez, çift tıklayıp çalıştırın.
+            Değişiklik: ${{ github.event.head_commit.message }}
+          files: dist/xMix.exe
+          make_latest: true

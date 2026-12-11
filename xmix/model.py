@@ -78,6 +78,7 @@ class MediaItem:
     fit: str = "contain"
     loop: bool = False                  # video döngü
     volume: int = 100                   # video ses (0-100)
+    muted: bool = False                 # video sesi kapalı
     color: str = "#000000"              # kind == color ise
     edits: ImageEdits = field(default_factory=ImageEdits)
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
@@ -120,12 +121,15 @@ class MediaItem:
 class Project:
     items: list = field(default_factory=list)
     output_screen: int = 1              # tercih edilen monitör indeksi
-    auto_advance: bool = True
+    auto_advance: bool = False          # otomatik playlist (varsayılan kapalı: ekran sabit kalır)
     loop_playlist: bool = True
-    default_transition: str = "fade"
+    default_transition: str = "fade"    # Hızlı Geçiş türü
     default_transition_ms: int = 800
     default_duration: float = 5.0
-    current_index: int = -1
+    current_index: int = -1             # önizlemedeki öğe
+    master_volume: int = 100
+    master_muted: bool = False
+    click_to_live: bool = False         # tek tıkla doğrudan yayına al
 
     def to_json(self, project_path: str) -> str:
         pdir = os.path.dirname(os.path.abspath(project_path))
@@ -140,6 +144,9 @@ class Project:
                 "default_transition_ms": self.default_transition_ms,
                 "default_duration": self.default_duration,
                 "current_index": self.current_index,
+                "master_volume": self.master_volume,
+                "master_muted": self.master_muted,
+                "click_to_live": self.click_to_live,
             },
             "items": [it.to_dict(pdir) for it in self.items],
         }

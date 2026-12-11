@@ -18,8 +18,9 @@ from .model import MediaItem
 class Layer(QGraphicsRectItem):
     """Ekrandaki tek bir içerik (görsel, video veya düz renk)."""
 
-    def __init__(self, engine: "OutputEngine", item: MediaItem | None):
+    def __init__(self, engine: "OutputEngine", item: MediaItem | None, start_pos: int = 0):
         super().__init__()
+        self._start_pos = start_pos
         self.engine = engine
         self.item = item
         self.player: QMediaPlayer | None = None
@@ -44,8 +45,8 @@ class Layer(QGraphicsRectItem):
             self.child = QGraphicsVideoItem(self)
             self.player = QMediaPlayer()
             self.audio = QAudioOutput()
-            self.audio.setVolume(max(0, min(100, item.volume)) / 100.0)
             self.player.setAudioOutput(self.audio)
+            self.apply_audio()
             self.player.setVideoOutput(self.child)
             self.player.setLoops(QMediaPlayer.Infinite if item.loop else 1)
             self.player.setSource(QUrl.fromLocalFile(os.path.abspath(item.path)))
@@ -78,11 +79,22 @@ class Layer(QGraphicsRectItem):
             self.child.setPos(0, 0)
 
     # --- video ----------------------------------------------------------
+    def apply_audio(self):
+        if not self.audio or not self.item:
+            return
+        e = self.engine
+        muted = (not e.audio_enabled) or e.master_muted or self.item.muted
+        self.audio.setMuted(muted)
+        self.audio.setVolume(max(0, min(100, self.item.volume)) / 100.0 * e.master_volume / 100.0)
+
     def start(self):
         if self.player:
             self.player.play()
 
     def _on_status(self, status):
+        if status == QMediaPlayer.LoadedMedia and self._start_pos > 0:
+            self.player.setPosition(self._start_pos)
+            self._start_pos = 0
         if status == QMediaPlayer.EndOfMedia and self.engine.current is self:
             self.engine.itemFinished.emit()
 
@@ -112,8 +124,11 @@ class OutputEngine(QObject):
     changed = Signal(object)         # yayındaki öğe değişti (MediaItem | None)
     error = Signal(str)
 
-    def __init__(self, width=1920, height=1080, parent=None):
+    def __init__(self, width=1920, height=1080, parent=None, audio_enabled=True):
         super().__init__(parent)
+        self.audio_enabled = audio_enabled
+        self.master_volume = 100
+        self.master_muted = False
         self.width, self.height = width, height
         self.scene = QGraphicsScene(0, 0, width, height, self)
         self.scene.setBackgroundBrush(QColor("black"))
@@ -138,9 +153,10 @@ class OutputEngine(QObject):
         if self.current:
             self.current.relayout()
 
-    def show(self, item: MediaItem | None, transition: str | None = None, ms: int | None = None):
+    def show(self, item: MediaItem | None, transition: str | None = None, ms: int | None = None,
+             start_pos: int = 0):
         self._complete_now()
-        layer = Layer(self, item)
+        layer = Layer(self, item, start_pos)
         self._z += 1
         layer.setZValue(self._z)
         self.scene.addItem(layer)
@@ -170,9 +186,26 @@ class OutputEngine(QObject):
             self.current.player.setPosition(0)
             self.current.player.play()
 
-    def set_volume(self, vol: int):
-        if self.current and self.current.audio:
-            self.current.audio.setVolume(vol / 100.0)
+    @property
+    def player(self) -> QMediaPlayer | None:
+        return self.current.player if self.current else None
+
+    @property
+    def item(self) -> MediaItem | None:
+        return self.current.item if self.current else None
+
+    def apply_audio(self):
+        for lay in (self.current, self._old):
+            if lay is not None:
+                lay.apply_audio()
+
+    def refresh_current(self):
+        """Düzenleme sonrası görseli yeniden çiz."""
+        if self.current and self.current.item and self.current.item.kind == "image":
+            self.current._image = imageproc.render(self.current.item.path, self.current.item.edits)
+            self.current.relayout()
+        elif self.current and self.current.item and self.current.item.kind == "color":
+            self.current.setBrush(QColor(self.current.item.color))
 
     # --- geçiş animasyonu -----------------------------------------------
     def _complete_now(self):
