@@ -11,14 +11,14 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox,
                                QPushButton, QScrollArea, QSlider, QSpinBox,
                                QSplitter, QToolButton, QVBoxLayout, QWidget)
 
-from . import APP_NAME, __version__, docs
+from . import APP_NAME, __version__, audio, docs
 from .editor import ImageEditDialog
-from .model import (DOC_EXT, IMAGE_EXT, PROJECT_EXT, TRANSITIONS, VIDEO_EXT, MediaItem,
+from .model import (AUDIO_EXT, DOC_EXT, IMAGE_EXT, PROJECT_EXT, TRANSITIONS, VIDEO_EXT, MediaItem,
                     Project, media_kind)
 from .output import OutputEngine, OutputWindow, SceneView
 from .playlist import PlaylistWindow
-from .widgets import (C_LIVE, C_PREVIEW, ElideLabel, FlowLayout, InputTile,
-                      ItemDialog, PagesWindow, VideoBar)
+from .widgets import (C_LIVE, C_PREVIEW, ITEM_MIME, ElideLabel, FlowLayout,
+                      InputTile, ItemDialog, MusicBar, PagesWindow, VideoBar)
 
 # Orta sütundaki geçiş butonları: (etiket, geçiş türü, kısayol)
 TRANSITION_BUTTONS = [
@@ -39,6 +39,9 @@ SHORTCUT_HELP = """<b>Kısayollar</b><br>
 <b>PageDown / PageUp</b>: yayındaki belgede sonraki / önceki sayfa (sunum kumandası)<br>
 <b>K</b>: yayındaki videoyu duraklat/oynat &nbsp; <b>M</b>: yayın sesini kapat/aç<br>
 <b>F11</b>: tam ekran çıkışı aç/kapa<br>
+<b>♫ (ses kutucuğunda)</b>: müziği arka planda çal, ekran değişmez &nbsp; <b>N</b>: müziği duraklat/devam<br>
+<b>Sürükle-bırak</b>: dosyaları pencerenin herhangi bir yerine bırakın; kutucukları sürükleyerek sıralayın
+veya Playlist penceresine sürükleyin<br>
 <b>📋 Playlist…</b>: girişleri seçip sırala, süre/geçiş ver, Başlat/Durdur<br>
 <b>Ctrl+S / Ctrl+O / Ctrl+N</b>: kaydet / aç / yeni proje"""
 
@@ -69,15 +72,32 @@ class TileArea(QWidget):
         self.main = main
         self.setAcceptDrops(True)
         self.flow = FlowLayout(self)
-        self.hint = QLabel("Görsel, video, PDF veya PowerPoint dosyalarını buraya sürükleyip bırakın ya da “+ Medya Ekle”ye tıklayın.")
+        self.hint = QLabel("Görsel, video, ses, PDF veya PowerPoint dosyalarını pencereye sürükleyip bırakın ya da “+ Medya Ekle”ye tıklayın.")
         self.hint.setStyleSheet("color:#888;padding:20px;")
 
     def dragEnterEvent(self, e):
-        if e.mimeData().hasUrls():
+        if e.mimeData().hasUrls() or e.mimeData().hasFormat(ITEM_MIME):
             e.acceptProposedAction()
 
+    def dragMoveEvent(self, e):
+        e.acceptProposedAction()
+
     def dropEvent(self, e):
-        paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        md = e.mimeData()
+        if md.hasFormat(ITEM_MIME):
+            # kutucuğu bırakılan yerdeki kutucuğun yerine taşı
+            iid = bytes(md.data(ITEM_MIME)).decode()
+            target = None
+            w = self.childAt(e.position().toPoint())
+            while w is not None and w is not self:
+                if isinstance(w, InputTile):
+                    target = w.item_id
+                    break
+                w = w.parentWidget()
+            self.main.move_item_to(iid, target)
+            e.acceptProposedAction()
+            return
+        paths = [u.toLocalFile() for u in md.urls() if u.isLocalFile()]
         proj = [p for p in paths if p.lower().endswith(PROJECT_EXT)]
         if proj:
             self.main.open_project(proj[0])
@@ -110,6 +130,11 @@ class MainWindow(QMainWindow):
         self.output_win = OutputWindow(self.prog)
         self.output_win.escapePressed.connect(lambda: self.btn_full.setChecked(False))
         docs.notifier.ready.connect(self._on_doc_ready)
+        self.covers = audio.cover_store()
+        self.covers.ready.connect(self._on_cover_ready)
+        self.music = audio.MusicPlayer()
+        self.music.finished.connect(self._on_music_finished)
+        self.setAcceptDrops(True)
         docs.notifier.failed.connect(self._on_doc_failed)
 
         self.adv_timer = QTimer(self, singleShot=True)
@@ -153,6 +178,7 @@ class MainWindow(QMainWindow):
         self.prev_header.setStyleSheet(f"background:{C_PREVIEW};color:white;font-weight:bold;padding-left:6px;")
         self.prev_view = SceneView(self.prev)
         self.prev_view.setMinimumSize(320, 180)
+        self.prev_view.setAcceptDrops(False)
         self.prev_bar = VideoBar(self.prev, on_page=self.change_page, on_pages=self.open_pages)
         pcol = QVBoxLayout(); pcol.setSpacing(3)
         pcol.addWidget(self.prev_header); pcol.addWidget(self.prev_view, 1); pcol.addWidget(self.prev_bar)
@@ -162,6 +188,7 @@ class MainWindow(QMainWindow):
         self.prog_header.setStyleSheet(f"background:{C_LIVE};color:white;font-weight:bold;padding-left:6px;")
         self.prog_view = SceneView(self.prog)
         self.prog_view.setMinimumSize(320, 180)
+        self.prog_view.setAcceptDrops(False)
         self.prog_bar = VideoBar(self.prog, on_page=self.change_page, on_pages=self.open_pages)
         audio = QHBoxLayout()
         self.btn_mute = QToolButton(); self.btn_mute.setText("🔊 Ses"); self.btn_mute.setCheckable(True)
@@ -181,8 +208,9 @@ class MainWindow(QMainWindow):
             w.setFocusPolicy(Qt.NoFocus)
             audio.addWidget(w)
         audio.addStretch(1)
+        self.music_bar = MusicBar(self.music, on_volume=self._music_volume)
         gcol = QVBoxLayout(); gcol.setSpacing(3)
-        gcol.addWidget(self.prog_header); gcol.addWidget(self.prog_view, 1); gcol.addWidget(self.prog_bar); gcol.addLayout(audio)
+        gcol.addWidget(self.prog_header); gcol.addWidget(self.prog_view, 1); gcol.addWidget(self.prog_bar); gcol.addLayout(audio); gcol.addWidget(self.music_bar)
 
         # --- orta: geçişler
         mid = QVBoxLayout(); mid.setSpacing(5)
@@ -286,6 +314,7 @@ class MainWindow(QMainWindow):
         sc("PgDown", lambda: self.step_live(1, pages_only=True))
         sc("PgUp", lambda: self.step_live(-1, pages_only=True))
         sc("K", self.prog.toggle_pause)
+        sc("N", self.music.toggle_pause)
         sc("M", lambda: self.btn_mute.toggle())
         sc("F11", lambda: self.btn_full.toggle())
         for i in range(1, 10):
@@ -301,6 +330,7 @@ class MainWindow(QMainWindow):
         self.vol.setValue(p.master_volume)
         self.btn_mute.setChecked(p.master_muted)
         self.cb_click_live.setChecked(p.click_to_live)
+        self.music_bar.set_volume(p.music_volume)
         self._loading = False
         self._apply_master()
 
@@ -332,6 +362,29 @@ class MainWindow(QMainWindow):
         self.prog.master_muted = self.project.master_muted
         self.vol_lbl.setText(f"{self.project.master_volume}%")
         self.prog.apply_audio()
+        self.music.master_volume = self.project.master_volume
+        self.music.master_muted = self.project.master_muted
+        self.music.volume = self.project.music_volume
+        self.music.apply_audio()
+
+    def _music_volume(self, v):
+        self.project.music_volume = v
+        self._apply_master()
+        self._mark_dirty()
+
+    # --- pencerenin her yerine dosya bırakma
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        paths = [u.toLocalFile() for u in e.mimeData().urls() if u.isLocalFile()]
+        proj = [p for p in paths if p.lower().endswith(PROJECT_EXT)]
+        if proj:
+            self.open_project(proj[0])
+        else:
+            self.add_files(paths)
+        e.acceptProposedAction()
 
     # ============================================================ Ekranlar
     def _refresh_screens(self):
@@ -410,6 +463,7 @@ class MainWindow(QMainWindow):
             t.moveBy.connect(self.move_item)
             t.editImage.connect(self.edit_image)
             t.openPages.connect(self.open_pages)
+            t.playMusic.connect(self.play_music)
             flow.addWidget(t)
             self.tiles[it.id] = t
         if not self.project.items:
@@ -462,6 +516,8 @@ class MainWindow(QMainWindow):
                                                 duration=self.project.default_duration))
             if kind == "document":
                 docs.ensure_ready(os.path.abspath(p))
+            if kind == "audio":
+                self.covers.request(os.path.abspath(p))
             added += 1
         if added:
             self._rebuild_tiles()
@@ -471,11 +527,12 @@ class MainWindow(QMainWindow):
         return added
 
     def add_dialog(self):
-        exts = " ".join("*" + e for e in sorted(IMAGE_EXT | VIDEO_EXT | DOC_EXT))
+        exts = " ".join("*" + e for e in sorted(IMAGE_EXT | VIDEO_EXT | DOC_EXT | AUDIO_EXT))
         dexts = " ".join("*" + e for e in sorted(DOC_EXT))
+        aexts = " ".join("*" + e for e in sorted(AUDIO_EXT))
         files, _ = QFileDialog.getOpenFileNames(
             self, "Medya Ekle", self.settings.value("last_dir", ""),
-            f"Tüm desteklenenler ({exts});;PDF ve Sunumlar ({dexts});;Tüm Dosyalar (*)")
+            f"Tüm desteklenenler ({exts});;Ses / Müzik ({aexts});;PDF ve Sunumlar ({dexts});;Tüm Dosyalar (*)")
         if files:
             self.settings.setValue("last_dir", os.path.dirname(files[0]))
             self.add_files(files)
@@ -498,6 +555,8 @@ class MainWindow(QMainWindow):
         if not it:
             return
         self.project.items.remove(it)
+        if self.music.item is it:
+            self.music.stop()
         before = len(self.project.playlist)
         cur = self.project.playlist[self.pl_pos] if 0 <= self.pl_pos < before else None
         self.project.playlist[:] = [e for e in self.project.playlist if e["id"] != item_id]
@@ -524,12 +583,50 @@ class MainWindow(QMainWindow):
             self._update_headers()
             self._mark_dirty()
 
+    def move_item_to(self, item_id, target_id):
+        items = self.project.items
+        i = self._index(item_id)
+        if i < 0 or item_id == target_id:
+            return
+        it = items.pop(i)
+        j = self._index(target_id) if target_id else len(items)
+        if target_id and j >= i:
+            j += 1   # sağa taşırken hedefin sağına koy
+        items.insert(max(0, min(j, len(items))), it)
+        self._rebuild_tiles()
+        self._update_headers()
+        self._mark_dirty()
+
+    def play_music(self, item_id):
+        """Ses girişini arka plan müzik kanalında çal (yayındaki görüntü değişmez)."""
+        it = self._item(item_id)
+        if not it or it.kind != "audio":
+            return
+        if not it.exists:
+            self.statusBar().showMessage(f"Dosya bulunamadı: {it.path}", 5000)
+            return
+        self.music.play(it)
+        self.statusBar().showMessage(f"♫ Arka planda çalıyor: {it.name}", 4000)
+
+    def _on_cover_ready(self, path):
+        for it in self.project.items:
+            if it.kind == "audio" and it.path == path:
+                self._update_tile(it, thumb=True)
+        if self.playlist_win is not None:
+            self.playlist_win.refresh()
+
+    def _on_music_finished(self, iid):
+        pl = self.project.playlist
+        if self.pl_running and 0 <= self.pl_pos < len(pl) and pl[self.pl_pos]["id"] == iid:
+            self.pl_step(1)
+
     def toggle_mute(self, item_id):
         it = self._item(item_id)
         if it:
             it.muted = not it.muted
             self._update_tile(it)
             self.prog.apply_audio()
+            self.music.apply_audio()
             self._mark_dirty()
 
     def toggle_loop(self, item_id):
@@ -554,6 +651,9 @@ class MainWindow(QMainWindow):
                 self.playlist_win.refresh()
             self._refresh_engines(it)
             self.prog.apply_audio()
+            if self.music.item is it:
+                self.music.set_loop(it.loop)
+                self.music.apply_audio()
             self._update_headers()
             self._mark_dirty()
 
@@ -778,6 +878,21 @@ class MainWindow(QMainWindow):
             return
         kind = kind or self.project.default_transition
         self.adv_timer.stop()
+        if it.kind == "audio":
+            # Ses her zaman müzik kanalında çalar; kapak resmi varsa yayında gösterilir
+            self.music.play(it)
+            if it.show_cover and self.covers.get(it.path) is not None:
+                if self.btn_ftb.isChecked():
+                    self.btn_ftb.setChecked(False)
+                self.prog.show(it, kind, self.project.default_transition_ms)
+                self.live_id = item_id
+                self._update_tile_states()
+            else:
+                self.statusBar().showMessage(f"♫ Çalıyor (kapak resmi yok, ekran değişmedi): {it.name}", 4000)
+            self._update_headers()
+            if self.pl_running:
+                self._pl_ui()
+            return
         if self.btn_ftb.isChecked():
             self.btn_ftb.setChecked(False)
         self.prog.show(it, kind, self.project.default_transition_ms, start_pos)
@@ -791,7 +906,7 @@ class MainWindow(QMainWindow):
     def _schedule_auto(self, it):
         self.adv_timer.stop()
         e = self._pl_entry_for(it) if it else None
-        if e is None or it.kind == "video" or self.btn_ftb.isChecked():
+        if e is None or it.kind in ("video", "audio") or self.btn_ftb.isChecked():
             return
         dur = e.get("duration") or it.duration
         if dur > 0:
@@ -894,9 +1009,12 @@ class MainWindow(QMainWindow):
         for w in list(self.pages_windows.values()):
             w.close()
         self.pages_windows.clear()
+        self.music.stop()
         for it in self.project.items:
             if it.kind == "document":
                 docs.ensure_ready(it.path)
+            if it.kind == "audio":
+                self.covers.request(it.path)
         self._load_settings_into_ui()
         self._refresh_screens()
         self._rebuild_tiles()
@@ -997,6 +1115,7 @@ class MainWindow(QMainWindow):
             return
         self.output_win.stop()
         self.output_win.close()
+        self.music.stop()
         self.prog.show(None, "cut")
         self.prev.show(None, "cut")
         e.accept()

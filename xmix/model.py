@@ -31,12 +31,15 @@ FIT_MODES = [
 
 
 DOC_EXT = {".pdf", ".pptx", ".ppt", ".pps", ".ppsx", ".odp", ".key"}
+AUDIO_EXT = {".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wma", ".aiff", ".aif"}
 
 
 def media_kind(path: str) -> str | None:
     ext = os.path.splitext(path)[1].lower()
     if ext in DOC_EXT:
         return "document"
+    if ext in AUDIO_EXT:
+        return "audio"
     if ext in IMAGE_EXT:
         return "image"
     if ext in VIDEO_EXT:
@@ -75,7 +78,7 @@ class ImageEdits:
 @dataclass
 class MediaItem:
     path: str
-    kind: str = "image"                 # image | video | color | document (pdf/pptx)
+    kind: str = "image"                 # image | video | color | document (pdf/pptx) | audio
     name: str = ""
     duration: float = 5.0               # saniye; görseller için otomatik ilerleme süresi (0 = elle)
     transition: str = "fade"
@@ -85,6 +88,7 @@ class MediaItem:
     volume: int = 100                   # video ses (0-100)
     muted: bool = False                 # video sesi kapalı
     color: str = "#000000"              # kind == color ise
+    show_cover: bool = True             # kind == audio: kapak resmi varsa yayında göster
     page: int = 0                       # kind == document ise açık sayfa (0'dan başlar)
     edits: ImageEdits = field(default_factory=ImageEdits)
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
@@ -135,6 +139,7 @@ class Project:
     current_index: int = -1             # önizlemedeki öğe
     master_volume: int = 100
     master_muted: bool = False
+    music_volume: int = 100
     click_to_live: bool = False         # tek tıkla doğrudan yayına al
     # Playlist: seçilen girişler, sırayla. Her öğe: {"id", "duration" (None = girişin süresi), "transition" (None = Hızlı Geçiş)}
     playlist: list = field(default_factory=list)
@@ -154,6 +159,7 @@ class Project:
                 "current_index": self.current_index,
                 "master_volume": self.master_volume,
                 "master_muted": self.master_muted,
+                "music_volume": self.music_volume,
                 "click_to_live": self.click_to_live,
             },
             "items": [it.to_dict(pdir) for it in self.items],

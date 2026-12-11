@@ -10,10 +10,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QVBoxLayout, QWidget)
 
 from .model import TRANSITIONS
-from .widgets import make_thumb
+from .widgets import ITEM_MIME, make_thumb
 
 ICON = QSize(96, 54)
-KIND_TR = {"image": "Görsel", "video": "Video", "color": "Renk", "document": "Belge"}
+KIND_TR = {"image": "Görsel", "video": "Video", "color": "Renk", "document": "Belge", "audio": "Ses"}
 
 
 class PlaylistWindow(QDialog):
@@ -50,7 +50,7 @@ class PlaylistWindow(QDialog):
         self.inputs.setIconSize(ICON)
         self.inputs.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.inputs.itemDoubleClicked.connect(lambda li: self._add_ids([li.data(Qt.UserRole)]))
-        lv.addWidget(QLabel("Seçip “Ekle”ye basın (Ctrl/Shift ile çoklu seçim, çift tık = ekle)"))
+        lv.addWidget(QLabel("Seçip “Ekle”ye basın (çift tık = ekle). Ana penceredeki kutucukları\nveya dosyaları bu pencereye sürükleyip de ekleyebilirsiniz."))
         lv.addWidget(self.inputs, 1)
         hb = QHBoxLayout()
         b_add = QPushButton("Seçilenleri ekle  →"); b_add.clicked.connect(self._add_selected)
@@ -87,6 +87,9 @@ class PlaylistWindow(QDialog):
         hb2.addWidget(self.def_dur)
         rv.addLayout(hb2)
 
+        self.setAcceptDrops(True)
+        self.table.setAcceptDrops(False)
+        self.table.viewport().setAcceptDrops(False)
         split = QSplitter(Qt.Horizontal)
         split.addWidget(left); split.addWidget(right)
         split.setSizes([360, 740])
@@ -94,6 +97,24 @@ class PlaylistWindow(QDialog):
         v.addLayout(top)
         v.addWidget(split, 1)
         self.refresh()
+
+    # --- sürükle-bırak: kutucuk veya dosya bırakılınca playlist'e ekle
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasFormat(ITEM_MIME) or e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dragMoveEvent(self, e):
+        e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        md = e.mimeData()
+        if md.hasFormat(ITEM_MIME):
+            self._add_ids([bytes(md.data(ITEM_MIME)).decode()])
+        elif md.hasUrls():
+            before = {it.id for it in self.main.project.items}
+            self.main.add_files([u.toLocalFile() for u in md.urls() if u.isLocalFile()])
+            self._add_ids([it.id for it in self.main.project.items if it.id not in before])
+        e.acceptProposedAction()
 
     # ------------------------------------------------------------------
     @property
@@ -183,8 +204,9 @@ class PlaylistWindow(QDialog):
             name = QTableWidgetItem(QIcon(make_thumb(it, ICON)), f"{r + 1}.  {it.name}")
             self.table.setItem(r, 0, name)
             self.table.setItem(r, 1, QTableWidgetItem(KIND_TR.get(it.kind, it.kind)))
-            if it.kind == "video":
-                lab = QTableWidgetItem("video sonuna kadar" + (" (döngü!)" if it.loop else ""))
+            if it.kind in ("video", "audio"):
+                lab = QTableWidgetItem(("video" if it.kind == "video" else "ses") + " sonuna kadar"
+                                       + (" (döngü!)" if it.loop else ""))
                 self.table.setItem(r, 2, lab)
             else:
                 sp = QDoubleSpinBox(); sp.setRange(0.5, 36000); sp.setSuffix(" sn")

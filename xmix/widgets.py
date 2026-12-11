@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
+from PySide6.QtCore import QMimeData, QPoint, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QDrag, QFont, QPainter, QPixmap
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import (QCheckBox, QColorDialog, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QComboBox, QFormLayout, QFrame,
@@ -12,13 +12,14 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QDialog, QDialogButtonBo
                                QPushButton, QSizePolicy, QSlider, QToolButton,
                                QVBoxLayout, QWidget)
 
-from . import docs, imageproc
+from . import audio, docs, imageproc
 from .model import FIT_MODES, MediaItem
 
 TILE_THUMB = QSize(192, 108)
 C_PREVIEW = "#e67e22"   # turuncu
 C_LIVE = "#2e9e44"      # yeşil
 C_IDLE = "#2b4a7a"      # mavi
+ITEM_MIME = "application/x-xmix-item"
 
 
 def fmt_time(ms: int) -> str:
@@ -37,6 +38,19 @@ def make_thumb(item: MediaItem, size: QSize = TILE_THUMB) -> QPixmap:
     elif not item.exists:
         p.setPen(QColor("#ff6666"))
         p.drawText(pm.rect(), Qt.AlignCenter, "DOSYA BULUNAMADI")
+    elif item.kind == "audio":
+        cover = audio.cover_store().get(item.path)
+        if cover is not None:
+            s = cover.scaled(size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            p.drawImage((size.width() - s.width()) // 2, (size.height() - s.height()) // 2, s)
+        else:
+            p.fillRect(pm.rect(), QColor(52, 30, 70))
+            p.setPen(QColor(255, 255, 255, 210))
+            f = QFont(); f.setPointSize(26); p.setFont(f)
+            p.drawText(pm.rect(), Qt.AlignCenter, "♫")
+        f = QFont(); f.setPointSize(8); f.setBold(True); p.setFont(f)
+        p.setPen(QColor("white"))
+        p.drawText(pm.rect().adjusted(6, 0, 0, -4), Qt.AlignLeft | Qt.AlignBottom, "SES")
     elif item.kind == "document":
         img = docs.render_page(item.path, item.page, size.width(), size.height()) if docs.pdf_path_for(item.path) else None
         if img is not None and not img.isNull():
@@ -170,6 +184,7 @@ class InputTile(QFrame):
     moveBy = Signal(str, int)
     editImage = Signal(str)
     openPages = Signal(str)
+    playMusic = Signal(str)
 
     def __init__(self, item: MediaItem, index: int):
         super().__init__()
@@ -200,6 +215,8 @@ class InputTile(QFrame):
     def _loop_or_pages(self):
         if self.kind == "document":
             self.openPages.emit(self.item_id)
+        elif self.kind == "audio":
+            self.playMusic.emit(self.item_id)
         else:
             self.toggleLoop.emit(self.item_id)
 
@@ -224,12 +241,13 @@ class InputTile(QFrame):
             self.thumb.setPixmap(make_thumb(item))
         is_video = item.kind == "video"
         is_doc = item.kind == "document"
-        self.b_mute.setEnabled(is_video)
-        self.b_loop.setEnabled(is_video or is_doc)
+        is_audio = item.kind == "audio"
+        self.b_mute.setEnabled(is_video or is_audio)
+        self.b_loop.setEnabled(is_video or is_doc or is_audio)
         self.b_mute.setText("🔇" if item.muted else "🔊")
         self.b_loop.setCheckable(is_video)
-        self.b_loop.setText("📄" if is_doc else "⟲")
-        self.b_loop.setToolTip("Sayfalar" if is_doc else "Döngü")
+        self.b_loop.setText("📄" if is_doc else ("♫" if is_audio else "⟲"))
+        self.b_loop.setToolTip("Sayfalar" if is_doc else ("Arka planda çal (ekran değişmez)" if is_audio else "Döngü"))
         self.b_loop.setChecked(is_video and item.loop)
         self.setToolTip(item.path or item.name)
 
@@ -247,7 +265,25 @@ class InputTile(QFrame):
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
+            self._press = e.position().toPoint()
             self.clicked.emit(self.item_id)
+
+    def mouseMoveEvent(self, e):
+        start = getattr(self, "_press", None)
+        if start is None or not (e.buttons() & Qt.LeftButton):
+            return
+        if (e.position().toPoint() - start).manhattanLength() < 12:
+            return
+        self._press = None
+        drag = QDrag(self)
+        md = QMimeData()
+        md.setData(ITEM_MIME, self.item_id.encode())
+        drag.setMimeData(md)
+        drag.setPixmap(self.thumb.pixmap().scaled(120, 68, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        drag.exec(Qt.MoveAction | Qt.CopyAction)
+
+    def mouseReleaseEvent(self, e):
+        self._press = None
 
     def mouseDoubleClickEvent(self, e):
         if e.button() == Qt.LeftButton:
@@ -265,6 +301,8 @@ class InputTile(QFrame):
         a.setEnabled(self.kind == "image")
         if self.kind == "document":
             m.addAction("Sayfalar…", lambda: self.openPages.emit(self.item_id))
+        if self.kind == "audio":
+            m.addAction("♫ Arka planda çal (ekran değişmez)", lambda: self.playMusic.emit(self.item_id))
         m.addAction("Ayarlar…", lambda: self.openSettings.emit(self.item_id))
         m.addSeparator()
         m.addAction("Kaldır", lambda: self.removeMe.emit(self.item_id))
@@ -384,13 +422,18 @@ class ItemDialog(QDialog):
         self.duration = QDoubleSpinBox(); self.duration.setRange(0, 36000); self.duration.setSuffix(" sn")
         self.duration.setValue(item.duration)
         self.duration.setToolTip("Otomatik playlist açıkken bu görsel kaç saniye ekranda kalsın")
-        if item.kind != "video":
+        if item.kind not in ("video", "audio"):
             f.addRow("Sayfa başına süre:" if item.kind == "document" else "Playlist süresi:", self.duration)
-        if item.kind == "video":
+        if item.kind in ("video", "audio"):
             self.vol = QSlider(Qt.Horizontal); self.vol.setRange(0, 100); self.vol.setValue(item.volume)
             self.mute = QCheckBox("Sessiz"); self.mute.setChecked(item.muted)
             self.loop = QCheckBox("Döngüde oynat"); self.loop.setChecked(item.loop)
             f.addRow("Ses seviyesi:", self.vol); f.addRow("", self.mute); f.addRow("", self.loop)
+        if item.kind == "audio":
+            self.cover = QCheckBox("Kapak resmi varsa yayında göster"); self.cover.setChecked(item.show_cover)
+            has = audio.cover_store().get(item.path) is not None
+            f.addRow("", self.cover)
+            f.addRow("", QLabel("Bu dosyada kapak resmi var." if has else "Bu dosyada kapak resmi yok: yalnızca ses çalar."))
         self._color = item.color
         if item.kind == "color":
             b = QPushButton("Rengi seç…"); b.clicked.connect(self._pick)
@@ -420,8 +463,10 @@ class ItemDialog(QDialog):
         it.name = self.name.text().strip() or it.name
         it.fit = self.fit.currentData()
         it.duration = self.duration.value()
-        if it.kind == "video":
+        if it.kind in ("video", "audio"):
             it.volume, it.muted, it.loop = self.vol.value(), self.mute.isChecked(), self.loop.isChecked()
+        if it.kind == "audio":
+            it.show_cover = self.cover.isChecked()
         if it.kind == "color":
             it.color = self._color
 
@@ -502,3 +547,64 @@ class PagesWindow(QDialog):
         if 0 <= self.item.page < n:
             self.list.setCurrentRow(self.item.page)
             self.list.scrollToItem(self.list.item(self.item.page))
+
+
+class MusicBar(QWidget):
+    """Arka plan müzik kanalı kontrolü."""
+
+    def __init__(self, music, on_volume=None, parent=None):
+        super().__init__(parent)
+        self.music = music
+        self.on_volume = on_volume
+        h = QHBoxLayout(self); h.setContentsMargins(0, 0, 0, 0)
+        self.name = ElideLabel("♫ Müzik: —"); self.name.setMinimumWidth(220)
+        self.name.setStyleSheet("color:#c9a2ff;font-weight:bold;")
+        self.b_play = QToolButton(); self.b_play.setText("⏯"); self.b_play.clicked.connect(music.toggle_pause)
+        self.b_play.setToolTip("Müziği duraklat / devam")
+        self.b_stop = QToolButton(); self.b_stop.setText("■"); self.b_stop.clicked.connect(music.stop)
+        self.b_stop.setToolTip("Müziği durdur")
+        self.b_loop = QToolButton(); self.b_loop.setText("⟲"); self.b_loop.setCheckable(True)
+        self.b_loop.setToolTip("Müzik döngüsü"); self.b_loop.toggled.connect(self._loop)
+        self.slider = QSlider(Qt.Horizontal); self.slider.setRange(0, 0)
+        self.slider.sliderMoved.connect(lambda v: music.player.setPosition(int(v)))
+        self.time = QLabel(""); self.time.setMinimumWidth(90); self.time.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.vol = QSlider(Qt.Horizontal); self.vol.setRange(0, 100); self.vol.setMaximumWidth(90)
+        self.vol.setToolTip("Müzik ses seviyesi"); self.vol.valueChanged.connect(self._vol)
+        h.addWidget(self.name, 4)
+        for w in (self.b_play, self.b_stop, self.b_loop):
+            w.setFocusPolicy(Qt.NoFocus); h.addWidget(w)
+        h.addWidget(self.slider, 2); h.addWidget(self.time); h.addWidget(QLabel("🔉")); h.addWidget(self.vol)
+        self._t = QTimer(self, interval=250); self._t.timeout.connect(self._tick); self._t.start()
+
+    def set_volume(self, v):
+        self.vol.blockSignals(True); self.vol.setValue(v); self.vol.blockSignals(False)
+
+    def _vol(self, v):
+        if self.on_volume:
+            self.on_volume(v)
+
+    def _loop(self, on):
+        if self.music.item:
+            self.music.item.loop = on
+            self.music.set_loop(on)
+
+    def _tick(self):
+        it = self.music.item
+        on = it is not None
+        for w in (self.b_play, self.b_stop, self.b_loop, self.slider):
+            w.setEnabled(on)
+        if not on:
+            self.name.setText("♫ Müzik: — (ses girişindeki ♫ ile arka planda çalın)")
+            self.time.setText(""); self.slider.setRange(0, 0)
+            return
+        p = self.music.player
+        playing = p.playbackState() == QMediaPlayer.PlayingState
+        self.name.setText(f"♫ {'Çalıyor' if playing else 'Duraklatıldı'}: {it.name}")
+        self.b_play.setText("⏸" if playing else "▶")
+        self.b_loop.blockSignals(True); self.b_loop.setChecked(it.loop); self.b_loop.blockSignals(False)
+        dur, pos = p.duration(), p.position()
+        if self.slider.maximum() != dur:
+            self.slider.setRange(0, max(0, dur))
+        if not self.slider.isSliderDown():
+            self.slider.setValue(pos)
+        self.time.setText(f"{fmt_time(pos)} / {fmt_time(dur)}")

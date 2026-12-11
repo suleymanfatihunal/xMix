@@ -30,7 +30,13 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
   sayfalar küçük resim olarak görünür, tıklayarak istediğiniz sayfaya atlarsınız. PPTX için bilgisayarda Microsoft
   PowerPoint veya LibreOffice kurulu olmalı (PDF için hiçbir şey gerekmez).
 - **Her zaman üstte çıkış:** Tam ekran çıkış Win+D (masaüstünü göster) veya küçültme ile kaybolmaz; görev çubuğunda ve
-  Alt+Tab'da ayrı pencere olarak görünmez, kontrol penceresine geçerken titremez. Kapatmak için F11 veya TAM EKRAN butonu.
+  Alt+Tab'da ayrı pencere olarak görünmez, Windows görev çubuğu yansıtılan ekranın üstüne çıkamaz, kontrol penceresine geçerken titremez. Kapatmak için F11 veya TAM EKRAN butonu.
+- **Ses / müzik (MP3, WAV, FLAC, M4A, AAC, OGG, OPUS, WMA):** Yayına alınca kapak resmi varsa ekranda gösterilir,
+  yoksa ekran değişmeden sadece ses çalar. Kutucuktaki ♫ butonu müziği **arka planda** çalar: görsel/video yayındayken
+  arkadan müzik devam eder. Müzik çubuğunda duraklat/durdur, sarma, döngü ve ayrı ses seviyesi var (N: duraklat/devam).
+  Ses girişleri playlist'te bitene kadar çalar.
+- **Sürükle-bırak:** Dosyaları pencerenin herhangi bir yerine bırakın; kutucukları sürükleyerek sıralayın ya da
+  Playlist penceresine sürükleyip ekleyin.
 - **Görsel düzenleme:** Fare ile kırpma, 90° döndürme, çevirme, parlaklık, kontrast, doygunluk, keskinlik (orijinal dosya değişmez).
 - **Ekrana yerleşim:** Sığdır / Doldur / Uzat. **Düz renk** girişleri.
 - **Çıkış ekranı seçimi** ve tam ekran (F11, çıkışta Esc kapatır).
@@ -49,6 +55,7 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
 | → / ← | Sıradaki / önceki girişi yayına al (yayında belge varsa önce sayfa değişir) |
 | PageDown / PageUp | Yayındaki PDF/PPTX'te sonraki / önceki sayfa |
 | K | Yayındaki videoyu duraklat/oynat |
+| N | Arka plan müziğini duraklat/devam |
 | M | Yayın sesini kapat/aç |
 | F11 | Tam ekran çıkış |
 | Ctrl+S / Ctrl+O / Ctrl+N | Kaydet / Aç / Yeni |

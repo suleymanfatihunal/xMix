@@ -6,13 +6,13 @@ import sys
 
 from PySide6.QtCore import (QEvent, QObject, QTimer, QEasingCurve, QRectF, QSizeF, Qt, QUrl,
                             QVariantAnimation, Signal)
-from PySide6.QtGui import QBrush, QColor, QPainter, QPixmap
+from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (QGraphicsPixmapItem, QGraphicsRectItem,
                                QGraphicsScene, QGraphicsView, QFrame)
 
-from . import docs, imageproc
+from . import audio, docs, imageproc
 from .model import MediaItem
 
 
@@ -41,6 +41,12 @@ class Layer(QGraphicsRectItem):
             self.child = QGraphicsPixmapItem(self)
             self.child.setTransformationMode(Qt.SmoothTransformation)
             self._image = imageproc.render(item.path, item.edits)
+        elif item.kind == "audio":
+            # Ses: yalnızca kapak resmi gösterilir (ses arka plan müzik kanalında çalar)
+            self.setBrush(QColor("black"))
+            self.child = QGraphicsPixmapItem(self)
+            self.child.setTransformationMode(Qt.SmoothTransformation)
+            self._image = audio.cover_store().get(item.path) or QImage()
         elif item.kind == "document":
             self.setBrush(QColor("black"))
             self.child = QGraphicsPixmapItem(self)
@@ -75,7 +81,7 @@ class Layer(QGraphicsRectItem):
             else:
                 img = docs.render_page(self.item.path, self.item.page, int(W), int(H))
             self._image = img
-        if self.item.kind in ("image", "document"):
+        if self.item.kind in ("image", "document", "audio"):
             img = self._image
             if img is None or img.isNull():
                 self.child.setPixmap(QPixmap())
@@ -338,7 +344,7 @@ class OutputWindow(SceneView):
         self.setCursor(Qt.BlankCursor)
         self.setStyleSheet("background:black;")
         self._wanted = False
-        self._guard = QTimer(self, interval=500)
+        self._guard = QTimer(self, interval=250)
         self._guard.timeout.connect(self._keep_on_top)
 
     def show_on(self, screen):
@@ -384,7 +390,22 @@ class OutputWindow(SceneView):
             if u.IsIconic(hwnd) or not u.IsWindowVisible(hwnd):
                 u.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
             ex = u.GetWindowLongW(hwnd, -20)  # GWL_EXSTYLE
-            if not ex & 0x8:  # WS_EX_TOPMOST yoksa
+            covered = False
+            # Görev çubuğu (veya başka bir pencere) çıkışın üstüne çıktı mı? Alt/üst kenar ve ortadan bak.
+            from ctypes import wintypes
+            u.WindowFromPoint.argtypes = [wintypes.POINT]
+            u.WindowFromPoint.restype = wintypes.HWND
+            u.GetAncestor.argtypes = [wintypes.HWND, ctypes.c_uint]
+            u.GetAncestor.restype = wintypes.HWND
+            r = wintypes.RECT()
+            if u.GetWindowRect(hwnd, ctypes.byref(r)):
+                cx = (r.left + r.right) // 2
+                for y in (r.bottom - 3, r.top + 3, (r.top + r.bottom) // 2):
+                    h = u.WindowFromPoint(wintypes.POINT(cx, y))
+                    if h and (u.GetAncestor(h, 2) or 0) != hwnd:  # GA_ROOT
+                        covered = True
+                        break
+            if covered or not ex & 0x8:  # üstü kapalı veya WS_EX_TOPMOST yok
                 # HWND_TOPMOST, SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE
                 u.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0010)
             return True
