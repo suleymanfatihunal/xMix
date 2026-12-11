@@ -31,7 +31,7 @@ python main.py               # veya: python main.py proje.xmix
 ## .exe oluşturma
 Windows'ta `exe_olustur.bat` dosyasına çift tıklayın. Sonuç: `dist\xMix\xMix.exe`
 (`dist\xMix` klasörünü bütün olarak taşıyın). Kod GitHub'daysa `.github/workflows/build-exe.yml`
-her `v*` etiketinde exe'yi otomatik derler.
+main dalına her gönderimde ve her `v*` etiketinde exe'yi otomatik derler (Actions sekmesi → son çalışma → Artifacts → xMix-windows).
 
 ## Kısayollar
 | Tuş | İşlev |
