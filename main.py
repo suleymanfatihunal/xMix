@@ -40,8 +40,14 @@ def install_qt_translations(app):
     if i18n.lang() != "tr":
         return
     t = QTranslator(app)
-    if t.load(QLocale(QLocale.Language.Turkish), "qtbase", "_", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
-        app.installTranslator(t)
+    dirs = [QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)]
+    base = getattr(sys, "_MEIPASS", None)
+    if base:  # PyInstaller paketinde çevirilerin olası yerleri
+        dirs += [os.path.join(base, "PySide6", "translations"), os.path.join(base, "PySide6", "Qt", "translations")]
+    for d in dirs:
+        if d and t.load(QLocale(QLocale.Language.Turkish), "qtbase", "_", d):
+            app.installTranslator(t)
+            return
 
 
 def main():
