@@ -4,9 +4,20 @@ Açık kaynak **görsel/video yansıtma** programı. Görselleri ve videoları g
 önizlemede hazırlayın, tek tuşla geçiş efektiyle ikinci (veya istediğiniz) monitöre tam ekran yansıtın.
 Projeyi `.xmix` dosyası olarak kaydedip daha sonra aynen geri açın.
 
+![xMix arayüzü](docs/arayuz.png)
+
 ## ⬇️ İndir
 **[xMix.exe (son sürüm)](../../releases/latest/download/xMix.exe)**: kurulum gerekmez, çift tıklayıp çalıştırın.
 Releases sayfasında her zaman yalnızca en son sürüm durur.
+
+## Nasıl çalışır?
+![xMix nasıl çalışır](docs/calisma.png)
+
+1. **Ekle:** Görsel, video, ses, PDF ve PowerPoint dosyalarını pencereye sürükleyip bırakın.
+2. **Hazırla:** Bir kutucuğa tıklayın; içerik soldaki turuncu **ÖNİZLEME** ekranında görünür.
+3. **Yayınla:** Space'e veya bir geçiş butonuna (Fade, Wipe, Kaydır, Zoom) basın; içerik sağdaki yeşil **YAYIN**
+   ekranına ve ikinci monitöre / projeksiyona geçer (TAM EKRAN / F11 ile çıkışı açın).
+4. **Kaydet:** Ctrl+S ile her şey `.xmix` proje dosyasına kaydedilir; açtığınızda aynen geri gelir.
 
 ## Ekran düzeni
 | Sol | Orta | Sağ |
