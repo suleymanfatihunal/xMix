@@ -14,7 +14,8 @@ from .model import TRANSITIONS
 from .widgets import ITEM_MIME, make_thumb
 
 ICON = QSize(96, 54)
-KIND_TR = {"image": "Görsel", "video": "Video", "color": "Renk", "document": "Belge", "audio": "Ses"}
+KIND_TR = {"image": "Görsel", "video": "Video", "color": "Renk", "document": "Belge", "audio": "Ses",
+           "title": "Yazı", "clock": "Saat", "camera": "Kamera", "screen": "Ekran"}
 
 
 class PlaylistWindow(QDialog):

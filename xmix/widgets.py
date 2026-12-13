@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QDialog, QDialogButtonBo
 
 from . import audio, docs, imageproc
 from .i18n import tr
-from .model import FIT_MODES, MediaItem
+from .model import FIT_MODES, GENERATED_KINDS, OVERLAY_KINDS, TAG_COLORS, MediaItem
 
 TILE_THUMB = QSize(192, 108)
 C_PREVIEW = "#e67e22"   # turuncu
@@ -36,7 +36,7 @@ def make_thumb(item: MediaItem, size: QSize = TILE_THUMB) -> QPixmap:
     p.setRenderHint(QPainter.SmoothPixmapTransform)
     if item.kind == "color":
         p.fillRect(pm.rect(), QColor(item.color))
-    elif not item.exists:
+    elif not item.exists and item.kind not in GENERATED_KINDS:
         p.setPen(QColor("#ff6666"))
         p.drawText(pm.rect(), Qt.AlignCenter, tr("DOSYA BULUNAMADI"))
     elif item.kind == "audio":
@@ -61,6 +61,25 @@ def make_thumb(item: MediaItem, size: QSize = TILE_THUMB) -> QPixmap:
             p.setPen(QColor("white"))
             msg = tr("Açılamadı") if docs.error_for(item.path) else tr("Hazırlanıyor…")
             p.drawText(pm.rect(), Qt.AlignCenter, f"{os.path.splitext(item.path)[1].upper()[1:]}\n{msg}")
+    elif item.kind in ("title", "clock"):
+        from . import titles
+        img = titles.render(item, size.width() * 2, size.height() * 2, False)
+        p.drawImage(pm.rect(), img)
+        if item.kind == "clock":
+            f = QFont(); f.setPointSize(8); f.setBold(True); p.setFont(f)
+            p.setPen(QColor("white"))
+            p.drawText(pm.rect().adjusted(6, 0, 0, -4), Qt.AlignLeft | Qt.AlignBottom, tr("SAAT"))
+    elif item.kind in ("camera", "screen"):
+        p.fillRect(pm.rect(), QColor(24, 48, 44) if item.kind == "camera" else QColor(40, 36, 60))
+        p.setPen(QColor(255, 255, 255, 210))
+        f = QFont(); f.setPointSize(24); p.setFont(f)
+        p.drawText(pm.rect().adjusted(0, -14, 0, -14), Qt.AlignCenter, "📷" if item.kind == "camera" else "🖥")
+        f.setPointSize(8); p.setFont(f)
+        p.drawText(pm.rect().adjusted(6, 40, -6, -18), Qt.AlignCenter | Qt.TextWordWrap,
+                   p.fontMetrics().elidedText(item.device or "-", Qt.ElideRight, size.width() - 12))
+        f.setBold(True); p.setFont(f)
+        label = tr("KAMERA") if item.kind == "camera" else (tr("PENCERE") if item.source == "window" else tr("EKRAN"))
+        p.drawText(pm.rect().adjusted(6, 0, 0, -4), Qt.AlignLeft | Qt.AlignBottom, label)
     elif item.kind == "image":
         img = imageproc.render(item.path, item.edits, max_side=400)
         if not img.isNull():
@@ -186,6 +205,10 @@ class InputTile(QFrame):
     editImage = Signal(str)
     openPages = Signal(str)
     playMusic = Signal(str)
+    toggleOverlay = Signal(str)
+    rename = Signal(str)
+    setTag = Signal(str, str)
+    duplicate = Signal(str)
 
     def __init__(self, item: MediaItem, index: int):
         super().__init__()
@@ -198,6 +221,8 @@ class InputTile(QFrame):
         v.setSpacing(3)
         self.header = QLabel()
         self.header.setFixedHeight(20)
+        self.tagbar = QFrame()
+        self.tagbar.setFixedHeight(4)
         self.thumb = QLabel()
         self.thumb.setFixedSize(TILE_THUMB)
         row = QHBoxLayout(); row.setSpacing(2)
@@ -209,12 +234,14 @@ class InputTile(QFrame):
         self.b_set = self._btn("⚙", tr("Ayarlar / Düzenle"), lambda: self.openSettings.emit(self.item_id))
         for b in (self.b_quick, self.b_cut, self.b_mute, self.b_loop, self.b_set):
             row.addWidget(b)
-        v.addWidget(self.header); v.addWidget(self.thumb); v.addLayout(row)
+        v.addWidget(self.tagbar); v.addWidget(self.header); v.addWidget(self.thumb); v.addLayout(row)
         self.update_item(item, index)
         self.set_state(False, False)
 
     def _loop_or_pages(self):
-        if self.kind == "document":
+        if self.kind in OVERLAY_KINDS:
+            self.toggleOverlay.emit(self.item_id)
+        elif self.kind == "document":
             self.openPages.emit(self.item_id)
         elif self.kind == "audio":
             self.playMusic.emit(self.item_id)
@@ -243,17 +270,29 @@ class InputTile(QFrame):
         is_video = item.kind == "video"
         is_doc = item.kind == "document"
         is_audio = item.kind == "audio"
-        self.b_mute.setEnabled(is_video or is_audio)
-        self.b_loop.setEnabled(is_video or is_doc or is_audio)
+        is_ov = item.kind in OVERLAY_KINDS
+        has_sound = is_video or is_audio or (item.kind == "camera" and bool(item.audio_device))
+        self.b_mute.setEnabled(has_sound)
+        self.b_loop.setEnabled(is_video or is_doc or is_audio or is_ov)
         self.b_mute.setText("🔇" if item.muted else "🔊")
-        self.b_loop.setCheckable(is_video)
-        self.b_loop.setText("📄" if is_doc else ("♫" if is_audio else "⟲"))
-        self.b_loop.setToolTip(tr("Sayfalar") if is_doc else (tr("Sadece ses: ekrandaki görüntü değişmez") if is_audio else tr("Döngü")))
+        self.b_loop.setCheckable(is_video or is_ov)
+        self.b_loop.setText("📄" if is_doc else ("♫" if is_audio else ("▣" if is_ov else "⟲")))
+        self.b_loop.setToolTip(tr("Sayfalar") if is_doc else (tr("Sadece ses: ekrandaki görüntü değişmez") if is_audio else
+                               (tr("Üst katman: yayındaki görüntünün üstüne bindir / kaldır (O)") if is_ov else tr("Döngü"))))
+        self._tag = item.tag
         self.b_quick.setText("🖼♫" if is_audio else tr("Hızlı"))
         self.b_quick.setToolTip(tr("Görsel ile yayınla: kapak resmi (yoksa siyah ekran) + ses") if is_audio
                                 else tr("Hızlı Geçiş ile yayına al (çift tık)"))
-        self.b_loop.setChecked(is_video and item.loop)
-        self.setToolTip(item.path or item.name)
+        if not is_ov:
+            self.b_loop.setChecked(is_video and item.loop)
+        self.tagbar.setStyleSheet(f"background:{item.tag};border-radius:2px;" if item.tag else "background:transparent;")
+        self.setToolTip(item.path or item.device or item.name)
+        if hasattr(self, "_state"):
+            self.set_state(*self._state)
+
+    def set_overlay(self, on: bool):
+        if self.kind in OVERLAY_KINDS:
+            self.b_loop.setChecked(on)
 
     def _set_header(self):
         fm = self.header.fontMetrics()
@@ -262,9 +301,10 @@ class InputTile(QFrame):
         self.header.setText(f" <b>{self.index + 1}</b>&nbsp; {name}{extra}")
 
     def set_state(self, preview: bool, live: bool):
-        color = C_LIVE if live else (C_PREVIEW if preview else C_IDLE)
+        self._state = (preview, live)
+        color = C_LIVE if live else (C_PREVIEW if preview else (getattr(self, "_tag", "") or C_IDLE))
         self.header.setStyleSheet(f"background:{color};color:white;border-radius:2px;")
-        border = color if (live or preview) else "#3a3a3d"
+        border = color if (live or preview) else ("#3a3a3d" if not getattr(self, "_tag", "") else "#4a4a4d")
         self.setStyleSheet(f"#tile{{background:#232326;border:2px solid {border};border-radius:4px;}}")
 
     def mousePressEvent(self, e):
@@ -305,10 +345,22 @@ class InputTile(QFrame):
         a.setEnabled(self.kind == "image")
         if self.kind == "document":
             m.addAction(tr("Sayfalar…"), lambda: self.openPages.emit(self.item_id))
+        if self.kind in OVERLAY_KINDS:
+            m.addAction(tr("▣ Üst katman olarak göster / kaldır"), lambda: self.toggleOverlay.emit(self.item_id))
         if self.kind == "audio":
             m.addAction(tr("🖼 Görsel ile yayınla (kapak / siyah ekran)"), lambda: self.quickPlay.emit(self.item_id))
             m.addAction(tr("♫ Sadece ses yayınla (ekran değişmez)"), lambda: self.playMusic.emit(self.item_id))
         m.addAction(tr("Ayarlar…"), lambda: self.openSettings.emit(self.item_id))
+        m.addSeparator()
+        m.addAction(tr("Yeniden adlandır…"), lambda: self.rename.emit(self.item_id))
+        tm = m.addMenu(tr("Renk etiketi"))
+        for hex_, name in TAG_COLORS:
+            pm = QPixmap(14, 14); pm.fill(QColor(hex_))
+            a = tm.addAction(tr(name), lambda h=hex_: self.setTag.emit(self.item_id, h))
+            a.setIcon(pm)
+        tm.addSeparator()
+        tm.addAction(tr("Etiket yok"), lambda: self.setTag.emit(self.item_id, ""))
+        m.addAction(tr("Çoğalt"), lambda: self.duplicate.emit(self.item_id))
         m.addSeparator()
         m.addAction(tr("Kaldır"), lambda: self.removeMe.emit(self.item_id))
         m.exec(e.globalPos())
@@ -368,10 +420,28 @@ class VideoBar(QWidget):
             w.setFocusPolicy(Qt.NoFocus); h.addWidget(w)
         h.addWidget(self.slider, 1); h.addWidget(self.time)
         self._video_widgets = (self.b_restart, self.b_back, self.b_play, self.b_fwd, self.slider, self.time)
+        # Saat / geri sayım kontrolleri
+        self.ck_restart = QToolButton(); self.ck_restart.setText(tr("⏮ Baştan")); self.ck_restart.clicked.connect(self.engine.restart)
+        self.ck_pause = QToolButton(); self.ck_pause.setText("⏯"); self.ck_pause.clicked.connect(self.engine.toggle_pause)
+        self.ck_minus = QToolButton(); self.ck_minus.setText(tr("−1 dk")); self.ck_minus.clicked.connect(lambda: self._clock_add(-60))
+        self.ck_plus = QToolButton(); self.ck_plus.setText(tr("+1 dk")); self.ck_plus.clicked.connect(lambda: self._clock_add(60))
+        self.ck_lbl = QLabel(""); self.ck_lbl.setStyleSheet("font-weight:bold;")
+        self._clock_widgets = (self.ck_restart, self.ck_pause, self.ck_minus, self.ck_plus, self.ck_lbl)
+        for w in self._clock_widgets:
+            w.setFocusPolicy(Qt.NoFocus); h.addWidget(w); w.hide()
         self._t = QTimer(self, interval=200); self._t.timeout.connect(self._tick); self._t.start()
 
     def _toggle(self):
         self.engine.toggle_pause()
+
+    def _clock_add(self, secs):
+        ck = self.engine.clock
+        it = self.engine.item
+        if ck is None or it is None:
+            return
+        # geri sayımda +1 dk = daha çok süre; ileri sayımda +1 dk = sayaç ileri
+        ck.add(secs if it.clock_mode == "countdown" else -secs)
+        self.engine.current._tick_clock()
 
     def _page(self, d):
         it = self.engine.item
@@ -388,6 +458,8 @@ class VideoBar(QWidget):
             w.setVisible(mode == "video")
         for w in self._audio_widgets:
             w.setVisible(mode == "audio")
+        for w in self._clock_widgets:
+            w.setVisible(mode == "clock")
 
     def _seek(self, v):
         p = self.engine.player
@@ -405,6 +477,21 @@ class VideoBar(QWidget):
         it = self.engine.item
         if it is not None and it.kind == "audio":
             self._set_mode("audio")
+            return
+        if it is not None and it.kind == "clock":
+            self._set_mode("clock")
+            ck = self.engine.clock
+            counting = it.clock_mode != "clock"
+            for w in (self.ck_restart, self.ck_pause, self.ck_minus, self.ck_plus):
+                w.setEnabled(counting)
+            if ck is not None and counting:
+                self.ck_pause.setText("▶" if ck.paused else "⏸")
+                self.ck_lbl.setText((tr("Duraklatıldı") + "  ") if ck.paused else "")
+            else:
+                self.ck_lbl.setText("")
+            return
+        if it is not None and it.kind in ("title", "camera", "screen", "color", "image"):
+            self._set_mode("none")
             return
         if it is not None and it.kind == "document":
             self._set_mode("doc")
@@ -432,13 +519,54 @@ class VideoBar(QWidget):
         self.time.setText(f"{fmt_time(pos)} / {fmt_time(dur)}  -{fmt_time(dur - pos)}")
 
 
+class ColorFxBox(QWidget):
+    """Video / kamera / ekran için parlaklık, kontrast, doygunluk sürgüleri (canlı uygulanır)."""
+
+    def __init__(self, item: MediaItem, on_change=None, parent=None):
+        super().__init__(parent)
+        self.item = item
+        self.on_change = on_change
+        self._orig = (item.edits.brightness, item.edits.contrast, item.edits.saturation)
+        f = QFormLayout(self); f.setContentsMargins(0, 0, 0, 0)
+        self.sliders = {}
+        for key, label in (("brightness", tr("Parlaklık")), ("contrast", tr("Kontrast")), ("saturation", tr("Doygunluk"))):
+            sl = QSlider(Qt.Horizontal); sl.setRange(0, 200); sl.setValue(int(round(getattr(item.edits, key) * 100)))
+            lbl = QLabel(); lbl.setMinimumWidth(40)
+            sl.valueChanged.connect(lambda v, k=key, l=lbl: self._changed(k, v, l))
+            self._changed(key, sl.value(), lbl, notify=False)
+            row = QHBoxLayout(); row.addWidget(sl, 1); row.addWidget(lbl)
+            w = QWidget(); w.setLayout(row); row.setContentsMargins(0, 0, 0, 0)
+            f.addRow(label + ":", w)
+            self.sliders[key] = sl
+        b = QPushButton(tr("Sıfırla")); b.clicked.connect(self.reset)
+        f.addRow("", b)
+        f.addRow("", QLabel(tr("Değişiklikler yayında hemen görünür. Renk düzeltmesi işlemciyi biraz daha yorar.")))
+
+    def _changed(self, key, v, lbl, notify=True):
+        lbl.setText(f"{v}%")
+        setattr(self.item.edits, key, v / 100.0)
+        if notify and self.on_change:
+            self.on_change()
+
+    def reset(self):
+        for sl in self.sliders.values():
+            sl.setValue(100)
+
+    def revert(self):
+        e = self.item.edits
+        e.brightness, e.contrast, e.saturation = self._orig
+        if self.on_change:
+            self.on_change()
+
+
 class ItemDialog(QDialog):
     """Öğe ayarları."""
 
-    def __init__(self, item: MediaItem, parent=None, on_edit_image=None):
+    def __init__(self, item: MediaItem, parent=None, on_edit_image=None, on_fx=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Giriş Ayarları"))
         self.item = item
+        self.fx = None
         f = QFormLayout(self)
         self.name = QLineEdit(item.name)
         f.addRow(tr("Ad:"), self.name)
@@ -469,6 +597,14 @@ class ItemDialog(QDialog):
             self.swatch = QLabel(); self._paint_swatch()
             r = QHBoxLayout(); r.addWidget(self.swatch); r.addWidget(b)
             w = QWidget(); w.setLayout(r); f.addRow(tr("Renk:"), w)
+        if item.kind == "video":
+            from PySide6.QtWidgets import QGroupBox
+            g = QGroupBox(tr("Renk düzeltme"))
+            gl = QVBoxLayout(g)
+            self.fx = ColorFxBox(item, on_fx)
+            gl.addWidget(self.fx)
+            f.addRow(g)
+            self.rejected.connect(self.fx.revert)
         if item.kind == "image" and on_edit_image:
             b = QPushButton(tr("Görseli Düzenle (kırp, döndür, renk)…"))
             b.clicked.connect(lambda: on_edit_image(item.id))

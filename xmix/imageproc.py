@@ -5,6 +5,7 @@ import os
 from collections import OrderedDict
 
 from PIL import Image, ImageEnhance, ImageOps
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage
 
 from .model import ImageEdits
@@ -97,3 +98,26 @@ def render(path: str, edits: ImageEdits, max_side: int | None = None) -> QImage:
     while len(_cache) > _CACHE_MAX:
         _cache.popitem(last=False)
     return q
+
+
+def adjust_qimage(q: QImage, e: ImageEdits, max_w: int | None = None) -> QImage:
+    """Video/kamera karesine hızlı renk düzeltmesi (parlaklık, kontrast, doygunluk).
+
+    Parlaklık ve kontrast tek bir tabloda (LUT) birleştirilir; doygunluk gri tonla karıştırılarak yapılır.
+    """
+    if q.isNull():
+        return q
+    if max_w and q.width() > max_w:
+        q = q.scaledToWidth(max_w, Qt.SmoothTransformation)
+    q = q.convertToFormat(QImage.Format_RGB888)
+    w, h = q.width(), q.height()
+    img = Image.frombuffer("RGB", (w, h), bytes(q.constBits()), "raw", "RGB", q.bytesPerLine(), 1)
+    b, c, s = float(e.brightness), float(e.contrast), float(e.saturation)
+    if abs(b - 1) > 1e-3 or abs(c - 1) > 1e-3:
+        lut = [max(0, min(255, int(round((i * b - 128) * c + 128)))) for i in range(256)]
+        img = img.point(lut * 3)
+    if abs(s - 1) > 1e-3:
+        gray = img.convert("L").convert("RGB")
+        img = Image.blend(gray, img, s)
+    data = img.tobytes()
+    return QImage(data, w, h, w * 3, QImage.Format_RGB888).copy()

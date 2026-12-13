@@ -1,25 +1,29 @@
 """Ana kontrol penceresi (Önizleme | Geçişler | Yayın + giriş kutucukları)."""
 from __future__ import annotations
 
+import json
 import os
 import sys
+import time
 
 from PySide6.QtCore import QProcess, QProcessEnvironment, QSettings, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QColorDialog, QComboBox, QFileDialog,
-                               QHBoxLayout, QLabel, QMainWindow, QMessageBox,
+                               QHBoxLayout, QInputDialog, QLabel, QMainWindow, QMessageBox,
                                QMenu, QPushButton, QScrollArea, QSlider, QSpinBox,
                                QSplitter, QToolButton, QVBoxLayout, QWidget)
 
-from . import APP_NAME, __version__, audio, docs
+from . import APP_NAME, __version__, audio, docs, sources, titles
+from .dialogs import OutputsDialog, RemoteDialog, SourceDialog, TitleDialog
 from .editor import ImageEditDialog
 from . import i18n
 from .i18n import pick, tr
-from .model import (AUDIO_EXT, DOC_EXT, IMAGE_EXT, PROJECT_EXT, TRANSITIONS, VIDEO_EXT, MediaItem,
-                    Project, media_kind)
+from .model import (AUDIO_EXT, DOC_EXT, IMAGE_EXT, LIVE_KINDS, OVERLAY_KINDS, PROJECT_EXT, TAG_COLORS,
+                    TRANSITIONS, VIDEO_EXT, MediaItem, Project, media_kind)
 from .output import OutputEngine, OutputWindow, SceneView
 from .playlist import PlaylistWindow
+from .remote import RemoteServer
 from .widgets import (C_LIVE, C_PREVIEW, ITEM_MIME, ElideLabel, FlowLayout,
                       InputTile, ItemDialog, MusicBar, PagesWindow, VideoBar)
 
@@ -40,7 +44,10 @@ SHORTCUT_HELP = """<b>Kısayollar</b><br>
 <b>B</b>: Siyah ekran (FTB) aç/kapa<br>
 <b>→ / ←</b>: sıradaki / önceki girişi yayına al (yayında PDF/PPTX varsa önce sayfaları geçer)<br>
 <b>PageDown / PageUp</b>: yayındaki belgede sonraki / önceki sayfa (sunum kumandası)<br>
-<b>K</b>: yayındaki videoyu duraklat/oynat<br>
+<b>K</b>: yayındaki videoyu (veya geri sayımı) duraklat/oynat<br>
+<b>O</b>: üst katmanı (yazı, alt bant, saat, logo) kaldır / son üst katmanı geri getir<br>
+<b>T-bar</b>: orta sütundaki sürgüyü yukarı çekerek geçişi elle yapın<br>
+<b>Ctrl+Z / Ctrl+Y</b>: geri al / yinele<br>
 <b>F11</b>: tam ekran çıkışı aç/kapa<br>
 <b>Ses girişleri</b>: 🖼♫ = görsel ile yayınla (kapak, yoksa siyah ekran) &nbsp; ♫ = sadece ses (ekran değişmez)<br>
 <b>N</b>: müziği duraklat/devam &nbsp; <b>M</b>: yayındaki videonun sesini kapat/aç (müzik etkilenmez)<br>
@@ -57,7 +64,10 @@ SHORTCUT_HELP_EN = """<b>Shortcuts</b><br>
 <b>B</b>: black screen (FTB) on/off<br>
 <b>→ / ←</b>: take the next / previous input live (if a PDF/PPTX is live, its pages come first)<br>
 <b>PageDown / PageUp</b>: next / previous page of the live document (presentation clicker)<br>
-<b>K</b>: pause/play the live video<br>
+<b>K</b>: pause/play the live video (or countdown)<br>
+<b>O</b>: remove the overlay (title, lower third, clock, logo) / bring back the last overlay<br>
+<b>T-bar</b>: drag the slider in the middle column up to do the transition by hand<br>
+<b>Ctrl+Z / Ctrl+Y</b>: undo / redo<br>
 <b>F11</b>: fullscreen output on/off<br>
 <b>Audio inputs</b>: 🖼♫ = play with visual (cover art, or black screen) &nbsp; ♫ = audio only (screen unchanged)<br>
 <b>N</b>: pause/resume music &nbsp; <b>M</b>: mute/unmute the live video (music is not affected)<br>
@@ -143,11 +153,24 @@ class MainWindow(QMainWindow):
         self.pl_running = False
         self.pl_pos = -1
         self._loading = False
+        self.overlay_id: str | None = None
+        self._last_overlay_id: str | None = None
+        self.extra_windows: list[OutputWindow] = []
+        self.outputs_dialog = None
+        self.tag_filter = ""
+        # geri al / yinele: proje durumunun anlık görüntüleri
+        self._undo: list[str] = []
+        self._redo: list[str] = []
+        self._snap = ""
+        self._snap_time = 0.0
+        self._tbar_active = False
+        self._tbar_prev_live = None
 
         self.prog = OutputEngine(audio_enabled=True)
         self.prev = OutputEngine(audio_enabled=False)
         self.prog.itemFinished.connect(self._on_video_finished)
         self.prog.error.connect(lambda m: self.statusBar().showMessage(m, 8000))
+        self.prog.manualEnded.connect(self._tbar_ended)
         self.output_win = OutputWindow(self.prog)
         self.output_win.escapePressed.connect(lambda: self.btn_full.setChecked(False))
         docs.notifier.ready.connect(self._on_doc_ready)
@@ -173,6 +196,14 @@ class MainWindow(QMainWindow):
         self.resize(1400, 860)
         self._rebuild_tiles()
         self._update_title()
+        self._snap = self._snapshot()
+        self.remote = RemoteServer(self)
+        if self.settings.value("remote_on", False, type=bool):
+            QTimer.singleShot(0, lambda: self.set_remote(True, int(self.settings.value("remote_port", 8088)),
+                                                           str(self.settings.value("remote_pin", "") or ""), save=False))
+        else:
+            self.remote.port = int(self.settings.value("remote_port", 8088))
+            self.remote.pin = str(self.settings.value("remote_pin", "") or "")
 
     # ================================================================ UI
     def _build_ui(self):
@@ -182,7 +213,19 @@ class MainWindow(QMainWindow):
                               (tr("Kaydet"), self.save, "Ctrl+S"), (tr("Farklı Kaydet"), self.save_as, "Ctrl+Shift+S")):
             b = QPushButton(text); b.setToolTip(tip); b.clicked.connect(fn); b.setFocusPolicy(Qt.NoFocus)
             top.addWidget(b)
+        top.addSpacing(10)
+        self.btn_undo = QToolButton(); self.btn_undo.setText("↶"); self.btn_undo.setToolTip(tr("Geri al (Ctrl+Z)"))
+        self.btn_redo = QToolButton(); self.btn_redo.setText("↷"); self.btn_redo.setToolTip(tr("Yinele (Ctrl+Y)"))
+        self.btn_undo.clicked.connect(self.undo); self.btn_redo.clicked.connect(self.redo)
+        for b in (self.btn_undo, self.btn_redo):
+            b.setFocusPolicy(Qt.NoFocus); b.setEnabled(False); top.addWidget(b)
         top.addStretch(1)
+        b = QPushButton(tr("📱 Kumanda…")); b.setToolTip(tr("Telefondan / tabletten web tarayıcısıyla kumanda"))
+        b.clicked.connect(self.open_remote); b.setFocusPolicy(Qt.NoFocus); top.addWidget(b)
+        self.btn_outputs = QPushButton(tr("🖥 Çıkışlar…")); self.btn_outputs.setToolTip(tr("Aynı anda birden fazla ekrana çıkış"))
+        self.btn_outputs.clicked.connect(self.open_outputs); self.btn_outputs.setFocusPolicy(Qt.NoFocus)
+        top.addWidget(self.btn_outputs)
+        top.addSpacing(10)
         top.addWidget(QLabel(tr("Çıkış ekranı:")))
         self.screen_combo = QComboBox(); self.screen_combo.setMinimumWidth(240)
         self.screen_combo.currentIndexChanged.connect(self._screen_changed)
@@ -263,9 +306,29 @@ class MainWindow(QMainWindow):
         self.trans_ms = QSpinBox(); self.trans_ms.setRange(0, 10000); self.trans_ms.setSingleStep(100); self.trans_ms.setSuffix(" ms")
         self.trans_ms.valueChanged.connect(self._opt_changed)
         mid.addWidget(self.trans_ms)
-        mid.addStretch(1)
+        mid.addSpacing(6)
+        self.btn_ov_off = QPushButton(tr("▣ Üst katman  (O)")); self.btn_ov_off.setCheckable(True)
+        self.btn_ov_off.setToolTip(tr("Açık: yayında bir üst katman (yazı, alt bant, saat, logo) var. Tıkla: kaldır / son üst katmanı geri getir"))
+        self.btn_ov_off.clicked.connect(lambda: self.toggle_overlay_key())
+        mid.addWidget(self.btn_ov_off)
+        mid.addSpacing(6)
+        tb = QHBoxLayout()
+        self.tbar = QSlider(Qt.Vertical); self.tbar.setRange(0, 1000); self.tbar.setFixedWidth(46)
+        self.tbar.setMinimumHeight(90)
+        self.tbar.setToolTip(tr("T-bar: yukarı çekerek önizlemedeki girişi Hızlı Geçiş türüyle elle yayına alın.\n"
+                                "Yarıda bırakabilir, geri çekerek vazgeçebilirsiniz."))
+        self.tbar.setStyleSheet("QSlider::groove:vertical{width:10px;background:#444;border-radius:5px;}"
+                                "QSlider::add-page:vertical{background:#2e9e44;border-radius:5px;}"
+                                "QSlider::handle:vertical{background:#ddd;height:18px;margin:0 -14px;border-radius:4px;}")
+        self.tbar.valueChanged.connect(self._tbar_moved)
+        self.tbar.sliderReleased.connect(self._tbar_released)
+        tl = QLabel("T-bar"); tl.setAlignment(Qt.AlignCenter)
+        tb.addStretch(1); tb.addWidget(self.tbar); tb.addStretch(1)
+        mid.addWidget(tl)
+        mid.addLayout(tb, 1)
         for w in (self.quick_combo, self.trans_ms):
             w.setFocusPolicy(Qt.ClickFocus)
+        self.tbar.setFocusPolicy(Qt.NoFocus)
         midw = QWidget(); midw.setLayout(mid); midw.setFixedWidth(150)
         for b in midw.findChildren(QPushButton):
             b.setFocusPolicy(Qt.NoFocus)
@@ -279,9 +342,23 @@ class MainWindow(QMainWindow):
 
         # --- alt: girişler
         bar = QHBoxLayout()
-        for text, fn in ((tr("+ Medya Ekle"), self.add_dialog), (tr("+ Klasör"), self.add_folder), (tr("+ Renk"), self.add_color)):
+        for text, fn in ((tr("+ Medya Ekle"), self.add_dialog), (tr("+ Klasör"), self.add_folder), (tr("+ Renk"), self.add_color),
+                         (tr("+ Yazı"), lambda: self.add_title("title")), (tr("+ Saat"), lambda: self.add_title("clock")),
+                         (tr("+ Kamera"), lambda: self.add_source("camera")), (tr("+ Ekran"), lambda: self.add_source("screen"))):
             b = QPushButton(text); b.clicked.connect(fn); b.setFocusPolicy(Qt.NoFocus); bar.addWidget(b)
         bar.addStretch(1)
+        bar.addWidget(QLabel(tr("Göster:")))
+        self.filter_combo = QComboBox()
+        self.filter_combo.addItem(tr("Tüm girişler"), "")
+        from PySide6.QtGui import QPixmap
+        for hex_, name in TAG_COLORS:
+            pm = QPixmap(14, 14); pm.fill(QColor(hex_))
+            self.filter_combo.addItem(pm, tr(name), hex_)
+        self.filter_combo.setToolTip(tr("Renk etiketine göre grupla: yalnızca o renkteki girişleri göster"))
+        self.filter_combo.setFocusPolicy(Qt.NoFocus)
+        self.filter_combo.currentIndexChanged.connect(self._filter_changed)
+        bar.addWidget(self.filter_combo)
+        bar.addSpacing(10)
         self.cb_click_live = QCheckBox(tr("Tek tıkla doğrudan yayına al"))
         self.cb_click_live.setToolTip(tr("Açıkken kutucuğa tek tıklamak önizlemeyi atlayıp Hızlı Geçiş ile yayına alır"))
         self.cb_click_live.toggled.connect(self._opt_changed)
@@ -315,12 +392,25 @@ class MainWindow(QMainWindow):
         act(m, tr("Farklı Kaydet…"), self.save_as, QKeySequence("Ctrl+Shift+S"))
         m.addSeparator()
         act(m, tr("Çıkış"), self.close, QKeySequence("Ctrl+Q"))
+        em = self.menuBar().addMenu(tr("Dü&zen"))
+        self.act_undo = act(em, tr("Geri al"), self.undo, QKeySequence.Undo)
+        self.act_redo = act(em, tr("Yinele"), self.redo, QKeySequence("Ctrl+Y"))
+        self.act_redo.setShortcuts([QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")])
+        self.act_undo.setEnabled(False); self.act_redo.setEnabled(False)
         mm = self.menuBar().addMenu(tr("&Girişler"))
         act(mm, tr("Medya Ekle…"), self.add_dialog, QKeySequence("Ctrl+I"))
         act(mm, tr("Klasör Ekle…"), self.add_folder)
         act(mm, tr("Düz Renk Ekle…"), self.add_color)
+        act(mm, tr("Yazı / Alt Bant Ekle…"), lambda: self.add_title("title"), QKeySequence("Ctrl+T"))
+        act(mm, tr("Saat / Geri Sayım Ekle…"), lambda: self.add_title("clock"))
+        act(mm, tr("Kamera / Capture Kartı Ekle…"), lambda: self.add_source("camera"))
+        act(mm, tr("Ekran Yakalama Ekle…"), lambda: self.add_source("screen"))
+        mm.addSeparator()
         act(mm, tr("Önizlemedeki görseli düzenle…"), lambda: self.edit_image(self.preview_id), QKeySequence("Ctrl+E"))
         act(mm, tr("Önizlemedeki girişi kaldır"), lambda: self.remove_item(self.preview_id))
+        om = self.menuBar().addMenu(tr("Çı&kış"))
+        act(om, tr("Çıkışlar (birden fazla ekran)…"), self.open_outputs)
+        act(om, tr("Uzaktan Kumanda (telefon / tablet)…"), self.open_remote)
         lm = self.menuBar().addMenu("🌐 Dil / Language")
         group = QActionGroup(self)
         for code, label in i18n.LANGUAGES:
@@ -351,6 +441,7 @@ class MainWindow(QMainWindow):
         sc("N", self.music.toggle_pause)
         sc("M", lambda: self.btn_mute.toggle())
         sc("F11", lambda: self.btn_full.toggle())
+        sc("O", self.toggle_overlay_key)
         for i in range(1, 10):
             sc(str(i), lambda i=i: self._num_preview(i - 1))
             sc(f"Ctrl+{i}", lambda i=i: self._num_live(i - 1))
@@ -438,6 +529,8 @@ class MainWindow(QMainWindow):
         self.screen_combo.setCurrentIndex(max(0, want))
         self.screen_combo.blockSignals(False)
         self._apply_screen()
+        if any(c.get("enabled") for c in (self.project.extra_outputs or [])):
+            self._apply_extra_outputs()
 
     def _screen(self):
         screens = QGuiApplication.screens()
@@ -468,6 +561,215 @@ class MainWindow(QMainWindow):
         else:
             self.output_win.stop()
 
+    # ============================================================ Ek çıkışlar
+    def open_outputs(self):
+        if self.outputs_dialog is None:
+            self.outputs_dialog = OutputsDialog(self)
+        self.outputs_dialog.reload()
+        self.outputs_dialog.show(); self.outputs_dialog.raise_(); self.outputs_dialog.activateWindow()
+
+    def set_extra_outputs(self, cfg):
+        self.project.extra_outputs = cfg
+        self._apply_extra_outputs()
+        self._mark_dirty()
+
+    def _apply_extra_outputs(self):
+        screens = QGuiApplication.screens()
+        cfg = list(self.project.extra_outputs or [])
+        for i, c in enumerate(cfg):
+            eng = self.prev if c.get("source") == "preview" else self.prog
+            while len(self.extra_windows) <= i:
+                self.extra_windows.append(None)
+            w = self.extra_windows[i]
+            if w is not None and w.engine is not eng:
+                w.stop(); w.close(); w.deleteLater()
+                w = self.extra_windows[i] = None
+            if not c.get("enabled"):
+                if w is not None:
+                    w.stop()
+                continue
+            if w is None:
+                w = OutputWindow(eng)
+                w.setWindowTitle(tr("xMix - Çıkış") + f" {i + 2}")
+                w.escapePressed.connect(lambda i=i: self._disable_extra(i))
+                self.extra_windows[i] = w
+            idx = int(c.get("screen", 0))
+            scr = screens[idx] if 0 <= idx < len(screens) else QGuiApplication.primaryScreen()
+            w.show_on(scr)
+        for j in range(len(cfg), len(self.extra_windows)):
+            if self.extra_windows[j] is not None:
+                self.extra_windows[j].stop()
+        n = sum(1 for c in cfg if c.get("enabled"))
+        self.btn_outputs.setText(tr("🖥 Çıkışlar…") + (f" (+{n})" if n else ""))
+        self.btn_outputs.setChecked(False)
+        self.activateWindow()
+
+    def _disable_extra(self, i):
+        cfg = list(self.project.extra_outputs or [])
+        if i < len(cfg):
+            cfg[i] = dict(cfg[i], enabled=False)
+            self.set_extra_outputs(cfg)
+            if self.outputs_dialog is not None:
+                self.outputs_dialog.reload()
+
+    # ============================================================ Uzaktan kumanda
+    def open_remote(self):
+        RemoteDialog(self).exec()
+
+    def set_remote(self, on, port, pin, save=True) -> bool:
+        ok = True
+        if on:
+            ok = self.remote.start(port, pin)
+        else:
+            self.remote.stop()
+            self.remote.port, self.remote.pin = port, pin
+        if save:
+            self.settings.setValue("remote_on", bool(on and ok))
+            self.settings.setValue("remote_port", int(port))
+            self.settings.setValue("remote_pin", pin)
+        if on and ok:
+            self.statusBar().showMessage(tr("Uzaktan kumanda açık: {url}").format(url=self.remote.urls()[0]), 8000)
+        elif on:
+            self.statusBar().showMessage(self.remote.last_error, 8000)
+        return ok
+
+    def remote_state(self) -> dict:
+        def name(iid):
+            it = self._item(iid)
+            return f"{self._index(iid) + 1}. {it.name}" if it else ""
+        items = []
+        for it in self.project.items:
+            v = abs(hash(json.dumps(it.snapshot(), sort_keys=True, default=str) + str(it.page))) % 10**8
+            items.append({"id": it.id, "name": it.name, "kind": it.kind, "tag": it.tag, "v": v,
+                          "overlay_ok": it.kind in OVERLAY_KINDS})
+        return {"items": items, "preview_id": self.preview_id, "live_id": self.live_id,
+                "overlay_id": self.overlay_id, "preview": name(self.preview_id), "live": name(self.live_id),
+                "overlay": (self._item(self.overlay_id).name if self._item(self.overlay_id) else ""),
+                "ftb": self.btn_ftb.isChecked(), "playlist_running": self.pl_running,
+                "playlist_pos": self.pl_pos, "playlist_len": len(self.project.playlist)}
+
+    def remote_command(self, a, iid) -> bool:
+        if a == "preview":
+            self.set_preview(iid)
+        elif a == "live":
+            self.set_preview(iid)
+            return bool(self.go_live(iid, None))
+        elif a == "quick":
+            self.transition(None)
+        elif a == "cut":
+            self.transition("cut")
+        elif a == "ftb":
+            self.toggle_ftb()
+        elif a == "next":
+            self.step_live(1)
+        elif a == "prev":
+            self.step_live(-1)
+        elif a == "playlist":
+            self.pl_toggle()
+        elif a == "overlay":
+            self.toggle_overlay(iid)
+        elif a == "overlay_off":
+            self.set_overlay(None)
+        else:
+            return False
+        return True
+
+    def remote_thumb(self, iid):
+        it = self._item(iid)
+        if not it:
+            return None
+        from .widgets import make_thumb
+        return make_thumb(it)
+
+    # ============================================================ Geri al / yinele
+    def _snapshot(self) -> str:
+        return json.dumps({"items": [it.snapshot() for it in self.project.items],
+                           "playlist": self.project.playlist}, sort_keys=True, ensure_ascii=False, default=str)
+
+    def _track_undo(self):
+        snap = self._snapshot()
+        if snap == self._snap:
+            return
+        now = time.monotonic()
+        # sürgü gibi art arda gelen küçük değişiklikleri tek adımda topla
+        if not (self._undo and now - self._snap_time < 0.6 and self._snap_merge):
+            self._undo.append(self._snap)
+            del self._undo[:-100]
+        self._snap = snap
+        self._snap_time = now
+        self._snap_merge = True
+        self._redo.clear()
+        self._update_undo_ui()
+
+    _snap_merge = False
+
+    def _update_undo_ui(self):
+        for w in (self.btn_undo, getattr(self, "act_undo", None)):
+            if w is not None:
+                w.setEnabled(bool(self._undo))
+        for w in (self.btn_redo, getattr(self, "act_redo", None)):
+            if w is not None:
+                w.setEnabled(bool(self._redo))
+
+    def _reset_undo(self):
+        self._undo.clear(); self._redo.clear()
+        self._snap = self._snapshot()
+        self._snap_merge = False
+        self._update_undo_ui()
+
+    def undo(self):
+        if not self._undo:
+            return
+        self._redo.append(self._snapshot())
+        self._restore(self._undo.pop())
+        self.statusBar().showMessage(tr("Geri alındı."), 2000)
+
+    def redo(self):
+        if not self._redo:
+            return
+        self._undo.append(self._snapshot())
+        self._restore(self._redo.pop())
+        self.statusBar().showMessage(tr("Yinelendi."), 2000)
+
+    def _restore(self, snap: str):
+        data = json.loads(snap)
+        pages = {it.id: it.page for it in self.project.items}
+        old = {it.id: it for it in self.project.items}
+        items = []
+        for d in data["items"]:
+            it = MediaItem.from_dict(d, None)
+            it.page = pages.get(it.id, 0)
+            prev = old.get(it.id)
+            # değişmeyen girişler aynı nesne olarak kalsın (yayındaki görüntü bozulmasın)
+            items.append(prev if prev is not None and prev.snapshot() == it.snapshot() else it)
+        self.project.items = items
+        self.project.playlist = data["playlist"]
+        ids = {it.id for it in items}
+        if self.overlay_id and self.overlay_id not in ids:
+            self.set_overlay(None)
+        if self.preview_id and self.preview_id not in ids:
+            self.preview_id = None
+            self.prev.show(None, "cut")
+        elif self.preview_id:
+            it = self._item(self.preview_id)
+            if it is not old.get(self.preview_id):
+                self.prev.show(it, "cut")
+        # yayındaki giriş değiştiyse (ör. yazı metni) yeni hâliyle güncelle, kaldırıldıysa olduğu gibi kalsın
+        if self.live_id in ids and self._item(self.live_id) is not old.get(self.live_id):
+            it = self._item(self.live_id)
+            if it.kind in ("title", "clock", "color", "image", "document") and not self.btn_ftb.isChecked():
+                self.prog.show(it, "cut")
+        if self.overlay_id in ids and self._item(self.overlay_id) is not old.get(self.overlay_id):
+            self.prog.set_overlay(self._item(self.overlay_id), 0)
+        self._snap = snap
+        self._snap_merge = False
+        self._rebuild_tiles()
+        self._update_headers()
+        if not self.dirty:
+            self.dirty = True
+            self._update_title()
+        self._update_undo_ui()
+
     # ============================================================ Girişler
     def _item(self, item_id) -> MediaItem | None:
         for it in self.project.items:
@@ -490,7 +792,11 @@ class MainWindow(QMainWindow):
             elif w:
                 w.setParent(None); w.deleteLater()
         self.tiles.clear()
+        shown = 0
         for i, it in enumerate(self.project.items):
+            if self.tag_filter and it.tag != self.tag_filter:
+                continue
+            shown += 1
             t = InputTile(it, i)
             t.clicked.connect(self.on_tile_click)
             t.quickPlay.connect(lambda iid: self.go_live(iid, None))
@@ -503,9 +809,17 @@ class MainWindow(QMainWindow):
             t.editImage.connect(self.edit_image)
             t.openPages.connect(self.open_pages)
             t.playMusic.connect(self.play_music)
+            t.toggleOverlay.connect(self.toggle_overlay)
+            t.rename.connect(self.rename_item)
+            t.setTag.connect(self.set_tag)
+            t.duplicate.connect(self.duplicate_item)
             flow.addWidget(t)
             self.tiles[it.id] = t
-        if not self.project.items:
+        if self.project.items and not shown:
+            self.tile_area.hint.setText(tr("Bu renk etiketinde giriş yok. Sağ tık → Renk etiketi ile girişleri gruplayın."))
+        else:
+            self.tile_area.hint.setText(tr("Görsel, video, ses, PDF veya PowerPoint dosyalarını pencereye sürükleyip bırakın ya da “+ Medya Ekle”ye tıklayın."))
+        if not shown:
             self.tile_area.hint.setParent(self.tile_area)
             flow.addWidget(self.tile_area.hint)
             self.tile_area.hint.show()
@@ -516,6 +830,7 @@ class MainWindow(QMainWindow):
     def _update_tile_states(self):
         for iid, t in self.tiles.items():
             t.set_state(iid == self.preview_id, iid == self.live_id)
+            t.set_overlay(iid == self.overlay_id)
 
     def _update_tile(self, it: MediaItem, thumb=False):
         t = self.tiles.get(it.id)
@@ -539,7 +854,12 @@ class MainWindow(QMainWindow):
             txt = tr("YAYIN") + f"  —  {li + 1}. {l.name}{self._page_info(l)}" if l else tr("YAYIN  —  boş")
         if self.pl_running:
             txt += f"   [PLAYLIST {self.pl_pos + 1}/{len(self.project.playlist)}]"
+        ov = self._item(self.overlay_id)
+        if ov:
+            txt += "   + ▣ " + ov.name
         self.prog_header.setText(txt)
+        if hasattr(self, "btn_ov_off"):
+            self.btn_ov_off.setChecked(ov is not None)
 
     def add_files(self, paths):
         added = 0
@@ -590,10 +910,118 @@ class MainWindow(QMainWindow):
             self._rebuild_tiles()
             self._mark_dirty()
 
+    def _append_item(self, it: MediaItem):
+        if self.tag_filter:
+            it.tag = self.tag_filter
+        self.project.items.append(it)
+        self._rebuild_tiles()
+        self._mark_dirty()
+        self.set_preview(it.id)
+
+    def add_title(self, kind="title"):
+        """Yazı / alt bant veya saat / geri sayım girişi ekle."""
+        it = titles.default_title(kind)
+        it.duration = self.project.default_duration
+        dlg = TitleDialog(it, self)
+        if dlg.exec():
+            dlg.apply()
+            self._append_item(it)
+
+    def add_source(self, kind="camera"):
+        """Kamera / capture kartı veya ekran yakalama girişi ekle."""
+        it = MediaItem(path="", kind=kind, name=tr("Kamera") if kind == "camera" else tr("Ekran"),
+                       duration=self.project.default_duration)
+        if kind == "camera" and not sources.cameras():
+            QMessageBox.information(self, APP_NAME, tr("Bilgisayarda kamera veya capture kartı bulunamadı.\n"
+                                                       "Cihazı takıp tekrar deneyin."))
+            return
+        dlg = SourceDialog(it, self, new=True)
+        if dlg.exec():
+            dlg.apply()
+            self._append_item(it)
+
+    def rename_item(self, item_id):
+        it = self._item(item_id)
+        if not it:
+            return
+        name, ok = QInputDialog.getText(self, tr("Yeniden adlandır"), tr("Giriş adı:"), text=it.name)
+        if ok and name.strip():
+            it.name = name.strip()
+            self._update_tile(it)
+            if self.playlist_win is not None:
+                self.playlist_win.refresh()
+            self._update_headers()
+            self._mark_dirty()
+
+    def set_tag(self, item_id, color):
+        it = self._item(item_id)
+        if not it:
+            return
+        it.tag = color
+        if self.tag_filter and color != self.tag_filter:
+            self._rebuild_tiles()
+        else:
+            self._update_tile(it)
+        self._mark_dirty()
+
+    def duplicate_item(self, item_id):
+        it = self._item(item_id)
+        if not it:
+            return
+        import copy
+        import uuid
+        new = copy.deepcopy(it)
+        new.id = uuid.uuid4().hex[:12]
+        new.name = it.name + tr(" (kopya)")
+        self.project.items.insert(self._index(item_id) + 1, new)
+        if new.kind == "audio":
+            self.covers.request(new.path)
+        self._rebuild_tiles()
+        self._mark_dirty()
+
+    def _filter_changed(self, *_):
+        self.tag_filter = self.filter_combo.currentData() or ""
+        self._rebuild_tiles()
+
+    # ============================================================ Üst katman (overlay)
+    def toggle_overlay(self, item_id):
+        """Girişi yayındaki görüntünün üstüne bindir; zaten üstteyse kaldır."""
+        it = self._item(item_id)
+        if not it or it.kind not in OVERLAY_KINDS:
+            return
+        if not it.exists:
+            self.statusBar().showMessage(tr("Dosya bulunamadı: {path}").format(path=it.path), 5000)
+            self._update_tile_states()
+            return
+        if self.overlay_id == item_id:
+            self.set_overlay(None)
+        else:
+            self.set_overlay(item_id)
+
+    def set_overlay(self, item_id):
+        it = self._item(item_id) if item_id else None
+        self.prog.set_overlay(it, 400)
+        self.overlay_id = it.id if it else None
+        if it:
+            self._last_overlay_id = it.id
+        self._update_tile_states()
+        self._update_headers()
+
+    def toggle_overlay_key(self):
+        if self.overlay_id:
+            self.set_overlay(None)
+        elif self._last_overlay_id and self._item(self._last_overlay_id):
+            self.set_overlay(self._last_overlay_id)
+        else:
+            self._update_headers()
+            self.statusBar().showMessage(tr("Üst katman yok. Yazı, saat veya görsel kutucuğundaki ▣ ile bindirin."), 4000)
+
     def remove_item(self, item_id):
         it = self._item(item_id)
         if not it:
             return
+        if item_id == self.overlay_id:
+            self.set_overlay(None)
         self.project.items.remove(it)
         if self.music.item is it:
             self.music.stop()
@@ -683,7 +1111,28 @@ class MainWindow(QMainWindow):
         it = self._item(item_id)
         if not it:
             return
-        dlg = ItemDialog(it, self, on_edit_image=self.edit_image)
+        if it.kind in ("title", "clock"):
+            dlg = TitleDialog(it, self)
+            if dlg.exec():
+                dlg.apply()
+                self._after_settings(it)
+            return
+        if it.kind in LIVE_KINDS:
+            dlg = SourceDialog(it, self, on_fx=lambda: self._refresh_engines(it))
+            if dlg.exec():
+                old_key = sources.source_key(it)
+                dlg.apply()
+                if sources.source_key(it) != old_key:
+                    # cihaz değişti: açık görüntüleri yeni kaynakla yeniden başlat
+                    if self.prev.item is it:
+                        self.prev.show(it, "cut")
+                    if self.prog.item is it:
+                        self.prog.show(it, "cut")
+                self._after_settings(it)
+            else:
+                self._refresh_engines(it)
+            return
+        dlg = ItemDialog(it, self, on_edit_image=self.edit_image, on_fx=lambda: self._refresh_engines(it))
         if dlg.exec():
             dlg.apply()
             self._update_tile(it, thumb=True)
@@ -696,6 +1145,15 @@ class MainWindow(QMainWindow):
                 self.music.apply_audio()
             self._update_headers()
             self._mark_dirty()
+
+    def _after_settings(self, it):
+        self._update_tile(it, thumb=True)
+        if self.playlist_win is not None:
+            self.playlist_win.refresh()
+        self._refresh_engines(it)
+        self.prog.apply_audio()
+        self._update_headers()
+        self._mark_dirty()
 
     def edit_image(self, item_id):
         it = self._item(item_id)
@@ -713,8 +1171,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_engines(self, it):
         for eng in (self.prev, self.prog):
-            if eng.item is it:
-                eng.refresh_current()
+            eng.refresh_item(it)
 
     # ============================================================ PDF / PPTX
     def _on_doc_ready(self, path):
@@ -901,10 +1358,10 @@ class MainWindow(QMainWindow):
             start = self.prev.player.position()
         self.go_live(self.preview_id, kind, start)
 
-    def go_live(self, item_id, kind=None, start_pos=0, from_playlist=False):
+    def go_live(self, item_id, kind=None, start_pos=0, from_playlist=False, manual=False):
         it = self._item(item_id)
         if not it:
-            return
+            return False
         if self.pl_running and not from_playlist:
             # Elle yayına alındı: girişi playlist'teyse oradan devam et, değilse playlist'i durdur
             ids = [e["id"] for e in self.project.playlist]
@@ -915,7 +1372,7 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage(tr("Playlist durduruldu (playlist dışı bir giriş yayına alındı)."), 4000)
         if not it.exists:
             self.statusBar().showMessage(tr("Dosya bulunamadı: {path}").format(path=it.path), 5000)
-            return
+            return False
         kind = kind or self.project.default_transition
         self.adv_timer.stop()
         if it.kind == "audio":
@@ -923,23 +1380,83 @@ class MainWindow(QMainWindow):
             # ("Sadece ses" için play_music kullanılır.)
             self.music.play(it)
             if self.btn_ftb.isChecked():
-                self.btn_ftb.setChecked(False)
-            self.prog.show(it, kind, self.project.default_transition_ms)
+                self._ftb_off_silent()
+            if manual:
+                self.prog.begin_manual(it, kind)
+            else:
+                self.prog.show(it, kind, self.project.default_transition_ms)
             self.live_id = item_id
             self._update_tile_states()
             self._update_headers()
             if self.pl_running:
                 self._pl_ui()
-            return
+            return True
         if self.btn_ftb.isChecked():
-            self.btn_ftb.setChecked(False)
-        self.prog.show(it, kind, self.project.default_transition_ms, start_pos)
+            self._ftb_off_silent()
+        if manual:
+            self.prog.begin_manual(it, kind, start_pos)
+        else:
+            self.prog.show(it, kind, self.project.default_transition_ms, start_pos)
         self.live_id = item_id
         self._update_tile_states()
         self._update_headers()
         self._schedule_auto(it)
         if self.pl_running:
             self._pl_ui()
+        return True
+
+    # ============================================================ T-bar
+    def _tbar_set(self, v):
+        self.tbar.blockSignals(True)
+        self.tbar.setValue(v)
+        self.tbar.blockSignals(False)
+
+    def _tbar_moved(self, v):
+        if getattr(self, "_tbar_lock", False):
+            return
+        if not self._tbar_active:
+            if v <= 0:
+                return
+            if self.preview_id is None or self._item(self.preview_id) is None:
+                self._tbar_set(0)
+                self.statusBar().showMessage(tr("Önce bir girişe tıklayıp önizlemeye alın."), 3000)
+                return
+            start = 0
+            if self.prev.item and self.prev.item.id == self.preview_id and self.prev.player:
+                start = self.prev.player.position()
+            prev_live = self.live_id
+            self._tbar_active = True
+            if not self.go_live(self.preview_id, self.project.default_transition, start, manual=True):
+                self._tbar_active = False
+                self._tbar_set(0)
+                return
+            self._tbar_prev_live = prev_live
+        if v >= self.tbar.maximum():
+            self.prog.manual_finish()
+        elif v <= 0:
+            self.prog.manual_cancel()
+        else:
+            self.prog.manual_progress(v / self.tbar.maximum())
+
+    def _tbar_released(self):
+        self._tbar_lock = False
+        if not self._tbar_active:
+            self._tbar_set(0)
+        # yarıda bırakılırsa geçiş o noktada bekler; sürgü tekrar çekilerek tamamlanır veya iptal edilir
+
+    def _tbar_ended(self, completed):
+        """T-bar geçişi bitti (completed) veya geri çekilerek iptal edildi."""
+        self._tbar_active = False
+        if not completed:
+            self.live_id = self._tbar_prev_live
+            self._update_tile_states()
+            self._update_headers()
+        self._tbar_prev_live = None
+        if self.tbar.isSliderDown():
+            self._tbar_lock = True   # bırakılınca sıfırlanır
+        else:
+            self._tbar_set(0)
+
 
     def _schedule_auto(self, it):
         self.adv_timer.stop()
@@ -992,12 +1509,20 @@ class MainWindow(QMainWindow):
         self.btn_ftb.setChecked(not self.btn_ftb.isChecked())
         self._apply_ftb()
 
+    def _ftb_off_silent(self):
+        """Yeni giriş yayına alınırken siyah ekranı kapat (eski girişi geri getirmeden)."""
+        self.btn_ftb.setChecked(False)
+        self.ftb_restore = None
+        self.prog.set_overlay_hidden(False)
+
     def _apply_ftb(self):
         if self.btn_ftb.isChecked():
             self.adv_timer.stop()
             self.ftb_restore = self.live_id
             self.prog.black(self.project.default_transition_ms or 600)
+            self.prog.set_overlay_hidden(True)
         else:
+            self.prog.set_overlay_hidden(False)
             it = self._item(self.ftb_restore)
             if it and it.exists:
                 self.prog.show(it, "fade", self.project.default_transition_ms or 600)
@@ -1016,6 +1541,7 @@ class MainWindow(QMainWindow):
     def _mark_dirty(self):
         if self._loading:
             return
+        self._track_undo()
         if not self.dirty:
             self.dirty = True
             self._update_title()
@@ -1048,6 +1574,9 @@ class MainWindow(QMainWindow):
         self._loading = False
         self.prog.show(None, "cut")
         self.prev.show(None, "cut")
+        self.prog.set_overlay(None, 0)
+        self.prog.set_overlay_hidden(False)
+        self.overlay_id = self._last_overlay_id = None
         for w in list(self.pages_windows.values()):
             w.close()
         self.pages_windows.clear()
@@ -1066,6 +1595,10 @@ class MainWindow(QMainWindow):
         if self.playlist_win is not None:
             self.playlist_win.refresh()
         self._pl_ui()
+        self._apply_extra_outputs()
+        if self.outputs_dialog is not None:
+            self.outputs_dialog.reload()
+        self._reset_undo()
         if self.project.auto_advance and self.project.playlist:
             QTimer.singleShot(500, lambda: self.pl_start(0))
 
@@ -1199,7 +1732,13 @@ class MainWindow(QMainWindow):
             return
         self.output_win.stop()
         self.output_win.close()
+        for w in self.extra_windows:
+            if w is not None:
+                w.stop(); w.close()
+        self.remote.stop()
         self.music.stop()
+        self.prog.set_overlay(None, 0)
         self.prog.show(None, "cut")
         self.prev.show(None, "cut")
+        sources.close_all()
         e.accept()

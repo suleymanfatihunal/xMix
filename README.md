@@ -54,6 +54,32 @@ Altta girişler kutucuk olarak durur: **tıkla** = önizlemeye al, **çift tıkl
 Sağ tık menüsünden sıralama ve kaldırma yapılır.
 
 ## Özellikler
+### v0.9'da yeni
+- **Yazı ve alt bant (+ Yazı):** Ekrana başlık yazın ya da isim / unvan şeridi (alt bant) hazırlayın. Yazı tipi, boyut,
+  kalınlık, yazı ve arka plan rengi, saydamlık; yerleşim olarak ortada büyük yazı, alt bant, üst bant veya köşe.
+  Canlı önizlemeli düzenleyici.
+- **Üst katman (overlay):** Yazı, alt bant, saat veya logo (PNG) kutucuğundaki **▣** ile girişi yayındaki görüntünün
+  üstüne bindirin; altta geçiş yapsanız da üstte kalır. **O** tuşu kaldırır / son üst katmanı geri getirir.
+- **Saat ve geri sayım (+ Saat):** Saat, geri sayım (ör. 05:00, bitince "Başlıyoruz!" yazısı) veya kronometre.
+  Tam ekran ya da köşede üst katman olarak gösterin; ⏮ baştan, ⏯ duraklat (K), −1 / +1 dk.
+- **Videolarda renk düzeltme:** Video ayarlarında parlaklık, kontrast, doygunluk; yayında hemen uygulanır.
+  Kamera ve ekran yakalama girişlerinde de çalışır.
+- **T-bar:** Orta sütundaki sürgüyü yukarı çekerek geçişi elle, istediğiniz hızda yapın; yarıda bırakabilir,
+  geri çekerek vazgeçebilirsiniz.
+- **Kamera / capture kartı (+ Kamera):** Webcam veya HDMI capture kartını giriş olarak ekleyin; istenirse capture
+  kartının / mikrofonun sesi de yayında verilir. Aynı kamera önizlemede ve yayında aynı anda görünebilir.
+- **Ekran yakalama (+ Ekran):** Bütün bir monitörü veya tek bir pencereyi (ör. tarayıcı, Excel) canlı yansıtın.
+- **Birden fazla çıkış (🖥 Çıkışlar…):** Ana çıkışa ek olarak 3 ekrana daha aynı anda yayın veya önizleme verin
+  (ör. ikinci projeksiyon, sahne monitörü).
+- **Telefondan kumanda (📱 Kumanda…):** Aynı Wi-Fi'deki telefon veya tabletin tarayıcısından girişleri önizlemeye /
+  yayına alın, Hızlı Geçiş, Kes, FTB, önceki / sonraki, playlist ve üst katmanları yönetin. İsteğe bağlı PIN.
+  Uygulama kurmak gerekmez; xMix'in gösterdiği adresi (ör. `http://192.168.1.20:8088/`) açmanız yeterli.
+- **Geri al / yinele:** Ctrl+Z / Ctrl+Y (ve üst çubuktaki ↶ ↷) ile giriş ekleme, silme, sıralama, ayar ve playlist
+  değişiklikleri geri alınır.
+- **Giriş adı ve renk etiketi:** Sağ tık → **Yeniden adlandır**, **Renk etiketi** (8 renk), **Çoğalt**. Alttaki
+  **Göster** listesinden yalnızca bir renkteki girişleri gösterip girişleri gruplayın.
+
+### Diğer özellikler
 - **Türkçe / İngilizce arayüz:** Menüdeki **🌐 Dil / Language** ya da sağ üstteki **🌐 TR / EN** düğmesiyle dili
   değiştirin; xMix açık projenizle birlikte yeni dilde yeniden açılır. İlk açılışta Windows'un diline göre seçilir.
 - **Sabit yayın:** Yayına aldığınız görsel siz değiştirene kadar ekranda kalır.
@@ -96,11 +122,14 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
 | B | Siyah ekran (FTB) aç/kapa |
 | → / ← | Sıradaki / önceki girişi yayına al (yayında belge varsa önce sayfa değişir) |
 | PageDown / PageUp | Yayındaki PDF/PPTX'te sonraki / önceki sayfa |
-| K | Yayındaki videoyu duraklat/oynat |
+| K | Yayındaki videoyu (veya geri sayımı) duraklat/oynat |
+| O | Üst katmanı kaldır / son üst katmanı geri getir |
 | N | Arka plan müziğini duraklat/devam |
 | M | Yayındaki videonun sesini kapat/aç (müzik etkilenmez) |
 | F11 | Tam ekran çıkış |
 | Ctrl+S / Ctrl+O / Ctrl+N | Kaydet / Aç / Yeni |
+| Ctrl+Z / Ctrl+Y | Geri al / Yinele |
+| Ctrl+T | Yazı / alt bant ekle |
 
 ## Geliştiriciler için
 ```bash
@@ -133,6 +162,8 @@ with one key and a transition (cut, fade, wipe, slide, zoom).
 - Drag and drop, keyboard shortcuts, project files (`.xmix`) that restore everything
 
 - **Interface in English and Turkish** (switch from the 🌐 Dil / Language menu)
+- **New in v0.9:** titles and lower thirds, overlays, clock / countdown, video color correction, T-bar,
+  camera / capture card and screen capture inputs, multiple outputs, phone remote control, undo / redo, color tags
 
 **[Download xMix.exe](https://github.com/suleymanfatihunal/xmix/releases/latest/download/xMix.exe)**: portable, no installer.
 **[Full English README →](README.en.md)**

@@ -25,6 +25,37 @@ TRANSITIONS = [
     ("zoom", "Yakınlaşarak"),
     ("wipe", "Silme (Wipe)"),
 ]
+# Yazı / saat girişlerinin ekrandaki yerleşimi
+TITLE_STYLES = [
+    ("center", "Ortada büyük yazı"),
+    ("lower_third", "Alt bant (isim / unvan)"),
+    ("top", "Üst bant"),
+    ("top_right", "Sağ üst köşe"),
+    ("bottom_right", "Sağ alt köşe"),
+]
+CLOCK_MODES = [
+    ("clock", "Saat"),
+    ("countdown", "Geri sayım"),
+    ("countup", "İleri sayım (kronometre)"),
+]
+# Renk etiketleri (gruplama için)
+TAG_COLORS = [
+    ("#d64545", "Kırmızı"),
+    ("#e08a1e", "Turuncu"),
+    ("#d6c21e", "Sarı"),
+    ("#3aa655", "Yeşil"),
+    ("#2b8fd6", "Mavi"),
+    ("#8a55d6", "Mor"),
+    ("#d655a8", "Pembe"),
+    ("#8a8a8a", "Gri"),
+]
+# Dosyası olmayan (programın kendisinin ürettiği veya cihazdan gelen) giriş türleri
+GENERATED_KINDS = ("color", "title", "clock", "camera", "screen")
+# Canlı kaynaklar (kamera, capture kartı, ekran yakalama)
+LIVE_KINDS = ("camera", "screen")
+# Üst katman (overlay) olarak gösterilebilen türler
+OVERLAY_KINDS = ("title", "clock", "image")
+
 FIT_MODES = [
     ("contain", "Sığdır (kenar boşluklu)"),
     ("cover", "Doldur (taşanı kırp)"),
@@ -80,7 +111,7 @@ class ImageEdits:
 @dataclass
 class MediaItem:
     path: str
-    kind: str = "image"                 # image | video | color | document (pdf/pptx) | audio
+    kind: str = "image"                 # image | video | color | document | audio | title | clock | camera | screen
     name: str = ""
     duration: float = 5.0               # saniye; görseller için otomatik ilerleme süresi (0 = elle)
     transition: str = "fade"
@@ -92,12 +123,33 @@ class MediaItem:
     color: str = "#000000"              # kind == color ise
     show_cover: bool = True             # kind == audio: kapak resmi varsa yayında göster
     page: int = 0                       # kind == document ise açık sayfa (0'dan başlar)
+    tag: str = ""                       # renk etiketi (#rrggbb, boş = yok)
+    # --- yazı (title) ve saat (clock) girişleri
+    text: str = ""
+    subtext: str = ""
+    style: str = "center"               # TITLE_STYLES
+    font: str = "Segoe UI"
+    font_size: int = 9                  # ana satırın yüksekliği, çıkış yüksekliğinin yüzdesi
+    bold: bool = True
+    text_color: str = "#ffffff"
+    bg_color: str = "#1f5fa8"
+    bg_opacity: int = 85                # 0-100
+    clock_mode: str = "clock"           # CLOCK_MODES
+    count_secs: int = 300               # geri sayım süresi (sn)
+    show_seconds: bool = True
+    end_text: str = ""                  # geri sayım bitince gösterilecek yazı
+    # --- kamera / capture kartı / ekran yakalama
+    device: str = ""                    # kamera kimliği, ekran adı veya pencere başlığı
+    source: str = "screen"              # kind == screen: screen | window
+    audio_device: str = ""              # kamera/capture kartıyla birlikte dinlenecek ses girişi (boş = yok)
     edits: ImageEdits = field(default_factory=ImageEdits)
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
 
     def __post_init__(self):
         if not self.name:
             self.name = os.path.basename(self.path) if self.path else tr("Renk")
+        if not isinstance(self.edits, ImageEdits):
+            self.edits = ImageEdits.from_dict(self.edits)
 
     def to_dict(self, project_dir: str | None) -> dict:
         d = asdict(self)
@@ -126,7 +178,19 @@ class MediaItem:
 
     @property
     def exists(self) -> bool:
-        return self.kind == "color" or os.path.exists(self.path)
+        return self.kind in GENERATED_KINDS or os.path.exists(self.path)
+
+    @property
+    def has_color_fx(self) -> bool:
+        """Video/kamera için renk düzeltmesi (parlaklık, kontrast, doygunluk) var mı?"""
+        e = self.edits
+        return (e.brightness, e.contrast, e.saturation) != (1.0, 1.0, 1.0)
+
+    def snapshot(self) -> dict:
+        """Geri al / yinele için durum (açık sayfa hariç)."""
+        d = asdict(self)
+        d.pop("page", None)
+        return d
 
 
 @dataclass
@@ -144,6 +208,8 @@ class Project:
     music_volume: int = 100
     music_muted: bool = False
     click_to_live: bool = False         # tek tıkla doğrudan yayına al
+    # Ek çıkışlar: [{"screen": int, "source": "program" | "preview", "enabled": bool}]
+    extra_outputs: list = field(default_factory=list)
     # Playlist: seçilen girişler, sırayla. Her öğe: {"id", "duration" (None = girişin süresi), "transition" (None = Hızlı Geçiş)}
     playlist: list = field(default_factory=list)
 
@@ -165,6 +231,7 @@ class Project:
                 "music_volume": self.music_volume,
                 "music_muted": self.music_muted,
                 "click_to_live": self.click_to_live,
+                "extra_outputs": self.extra_outputs,
             },
             "items": [it.to_dict(pdir) for it in self.items],
             "playlist": self.playlist,

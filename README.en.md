@@ -58,6 +58,32 @@ Inputs sit below as tiles: **click** = send to preview, **double-click / “Quic
 Right-click a tile to reorder or remove it.
 
 ## Features
+### New in v0.9
+- **Titles and lower thirds (+ Title):** put a title on screen or build a name / job title strip (lower third). Font,
+  size, bold, text and background color, opacity; layout as large centered text, lower third, top band or a corner.
+  Editor with live preview.
+- **Overlay:** with **▣** on a title, lower third, clock or logo (PNG) tile, put that input on top of the live picture;
+  it stays on top while you switch what is underneath. **O** removes it / brings back the last overlay.
+- **Clock and countdown (+ Clock):** time of day, countdown (e.g. 05:00, then "Starting now!") or stopwatch. Show it
+  full screen or as a corner overlay; ⏮ restart, ⏯ pause (K), −1 / +1 min.
+- **Video color correction:** brightness, contrast and saturation in the video settings, applied live. Also works for
+  camera and screen capture inputs.
+- **T-bar:** drag the slider in the middle column up to do the transition by hand at your own speed; stop halfway or
+  drag back down to cancel.
+- **Camera / capture card (+ Camera):** add a webcam or HDMI capture card as an input, optionally with the capture
+  card's / microphone's sound on the program. The same camera can be in preview and program at the same time.
+- **Screen capture (+ Screen):** show a whole monitor or a single window (e.g. a browser, Excel) live.
+- **Multiple outputs (🖥 Outputs…):** besides the main output, send program or preview to up to 3 more screens at the
+  same time (e.g. a second projector, a stage monitor).
+- **Phone remote (📱 Remote…):** from the browser of a phone or tablet on the same Wi-Fi, send inputs to preview / live,
+  Quick Transition, Cut, FTB, previous / next, playlist and overlays. Optional PIN. Nothing to install; open the
+  address xMix shows (e.g. `http://192.168.1.20:8088/`).
+- **Undo / redo:** Ctrl+Z / Ctrl+Y (and ↶ ↷ in the top bar) undo adding, removing, reordering inputs, settings and
+  playlist changes.
+- **Input names and color tags:** right-click → **Rename**, **Color tag** (8 colors), **Duplicate**. Use **Show** at
+  the bottom to show only the inputs of one color and group your inputs.
+
+### Other features
 - **English / Turkish interface:** switch from **🌐 Dil / Language**; xMix restarts in the new language with your open project.
 - **Program stays put:** whatever you take live stays on screen until you change it.
 - **Playlist page (📋 Playlist…):** pick any inputs, in any order (the same input can appear more than once). Give
@@ -100,11 +126,14 @@ Right-click a tile to reorder or remove it.
 | B | Black screen (FTB) on/off |
 | → / ← | Take the next / previous input live (pages first if a document is live) |
 | PageDown / PageUp | Next / previous page of the live PDF/PPTX |
-| K | Pause/play the live video |
+| K | Pause/play the live video (or countdown) |
+| O | Remove the overlay / bring back the last overlay |
 | N | Pause/resume background music |
 | M | Mute/unmute the live video (music is not affected) |
 | F11 | Fullscreen output |
 | Ctrl+S / Ctrl+O / Ctrl+N | Save / Open / New |
+| Ctrl+Z / Ctrl+Y | Undo / Redo |
+| Ctrl+T | Add title / lower third |
 
 ## For developers
 ```bash
