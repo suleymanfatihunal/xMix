@@ -76,7 +76,7 @@ class Layer(QGraphicsRectItem):
             self.setBrush(bg)
             self._pix_child()
             if item.kind == "clock":
-                self.clock = titles.ClockState()
+                self.clock = titles.clock_state(item.id)
                 self._timer = QTimer()
                 self._timer.setInterval(200)
                 self._timer.timeout.connect(self._tick_clock)

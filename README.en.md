@@ -67,10 +67,10 @@ Right-click a tile to reorder or remove it.
   The overlay also shows in preview: drag it to move it, use the wheel to resize it, double-click to reset it.
   A title or clock with a see-through background (opacity under 100%) becomes an overlay automatically when taken live.
 - **Clock and countdown (+ Clock):** time of day, countdown (e.g. 05:00, then "Starting now!") or stopwatch. Show it
-  full screen or as a corner overlay; ⏮ restart, ⏯ pause (K), −1 / +1 min.
+  full screen or as a corner overlay; ⏮ restart, ⏯ pause (K), −1 / +1 min. Preview, program and overlay share one timer; taking the input live again does not reset it.
 - **Video color correction:** brightness, contrast and saturation in the video settings, applied live. Also works for
   camera and screen capture inputs.
-- **T-bar:** drag the slider in the middle column up to do the transition by hand at your own speed; stop halfway or
+- **T-bar:** drag the horizontal slider in the middle column to the right to do the transition by hand at your own speed; stop halfway or
   drag back down to cancel.
 - **Camera / capture card (+ Camera):** add a webcam or HDMI capture card as an input, optionally with the capture
   card's / microphone's sound on the program. The same camera can be in preview and program at the same time.

@@ -387,7 +387,7 @@ EN = {
     'Sağ üst köşe': 'Top right corner',
     'Ses girişi:': 'Audio input:',
     'Sıfırla': 'Reset',
-    'T-bar: yukarı çekerek önizlemedeki girişi Hızlı Geçiş türüyle elle yayına alın.\nYarıda bırakabilir, geri çekerek vazgeçebilirsiniz.': 'T-bar: drag up to take the preview input live by hand with the Quick Transition type.\nYou can stop halfway, or drag back down to cancel.',
+    'T-bar: sağa çekerek önizlemedeki girişi Hızlı Geçiş türüyle elle yayına alın.\nYarıda bırakabilir, geri çekerek vazgeçebilirsiniz.': 'T-bar: drag right to take the preview input live by hand with the Quick Transition type.\nYou can stop halfway, or drag back down to cancel.',
     'Tek pencere': 'Single window',
     'Telefondan / tabletten web tarayıcısıyla kumanda': 'Control from a phone / tablet web browser',
     'Turuncu': 'Orange',

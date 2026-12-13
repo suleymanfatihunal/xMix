@@ -63,10 +63,10 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
   Üst katman önizlemede de görünür: fareyle sürükleyerek taşıyın, tekerlekle büyütüp küçültün, çift tıkla sıfırlayın.
   Arka planı şeffaf (saydamlığı %100'den az) bir yazı veya saati yayına aldığınızda otomatik olarak üst katman olur.
 - **Saat ve geri sayım (+ Saat):** Saat, geri sayım (ör. 05:00, bitince "Başlıyoruz!" yazısı) veya kronometre.
-  Tam ekran ya da köşede üst katman olarak gösterin; ⏮ baştan, ⏯ duraklat (K), −1 / +1 dk.
+  Tam ekran ya da köşede üst katman olarak gösterin; ⏮ baştan, ⏯ duraklat (K), −1 / +1 dk. Önizleme, yayın ve üst katman aynı sayacı gösterir; girişi tekrar yayına almak sayacı sıfırlamaz.
 - **Videolarda renk düzeltme:** Video ayarlarında parlaklık, kontrast, doygunluk; yayında hemen uygulanır.
   Kamera ve ekran yakalama girişlerinde de çalışır.
-- **T-bar:** Orta sütundaki sürgüyü yukarı çekerek geçişi elle, istediğiniz hızda yapın; yarıda bırakabilir,
+- **T-bar:** Orta sütundaki yatay sürgüyü sağa çekerek geçişi elle, istediğiniz hızda yapın; yarıda bırakabilir,
   geri çekerek vazgeçebilirsiniz.
 - **Kamera / capture kartı (+ Kamera):** Webcam veya HDMI capture kartını giriş olarak ekleyin; istenirse capture
   kartının / mikrofonun sesi de yayında verilir. Aynı kamera önizlemede ve yayında aynı anda görünebilir.

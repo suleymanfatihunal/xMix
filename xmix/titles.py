@@ -33,7 +33,7 @@ class ClockState:
 
     def elapsed(self) -> float:
         now = self.paused_at if self.paused_at is not None else time.monotonic()
-        return max(0.0, now - self.started)
+        return now - self.started   # geri sayıma süre eklenince negatif olabilir
 
     def restart(self):
         self.started = time.monotonic()
@@ -56,6 +56,22 @@ class ClockState:
         return self.paused_at is not None
 
 
+_states: dict[str, ClockState] = {}
+
+
+def clock_state(item_id: str) -> ClockState:
+    """Bir saat girişinin ortak sayacı: önizleme, yayın ve üst katman aynı sayacı gösterir;
+    girişi tekrar yayına almak sayacı sıfırlamaz (sıfırlamak için ⏮ Baştan)."""
+    st = _states.get(item_id)
+    if st is None:
+        st = _states[item_id] = ClockState()
+    return st
+
+
+def reset_clock(item_id: str):
+    _states.pop(item_id, None)
+
+
 def clock_text(item: MediaItem, state: ClockState | None) -> tuple[str, str]:
     """(ana metin, alt metin) döndürür."""
     mode = item.clock_mode
@@ -64,7 +80,7 @@ def clock_text(item: MediaItem, state: ClockState | None) -> tuple[str, str]:
         return time.strftime(fmt), item.subtext or item.text
     el = state.elapsed() if state else 0.0
     if mode == "countup":
-        return fmt_secs(el, item.show_seconds), item.subtext or item.text
+        return fmt_secs(max(0.0, el), item.show_seconds), item.subtext or item.text
     left = item.count_secs - el
     if left <= 0 and item.end_text:
         return item.end_text, item.subtext or item.text

@@ -46,7 +46,7 @@ SHORTCUT_HELP = """<b>Kısayollar</b><br>
 <b>PageDown / PageUp</b>: yayındaki belgede sonraki / önceki sayfa (sunum kumandası)<br>
 <b>K</b>: yayındaki videoyu (veya geri sayımı) duraklat/oynat<br>
 <b>O</b>: üst katmanı (yazı, alt bant, saat, logo) kaldır / son üst katmanı geri getir<br>
-<b>T-bar</b>: orta sütundaki sürgüyü yukarı çekerek geçişi elle yapın<br>
+<b>T-bar</b>: orta sütundaki sürgüyü sağa çekerek geçişi elle yapın<br>
 <b>Ctrl+Z / Ctrl+Y</b>: geri al / yinele<br>
 <b>F11</b>: tam ekran çıkışı aç/kapa<br>
 <b>Ses girişleri</b>: 🖼♫ = görsel ile yayınla (kapak, yoksa siyah ekran) &nbsp; ♫ = sadece ses (ekran değişmez)<br>
@@ -66,7 +66,7 @@ SHORTCUT_HELP_EN = """<b>Shortcuts</b><br>
 <b>PageDown / PageUp</b>: next / previous page of the live document (presentation clicker)<br>
 <b>K</b>: pause/play the live video (or countdown)<br>
 <b>O</b>: remove the overlay (title, lower third, clock, logo) / bring back the last overlay<br>
-<b>T-bar</b>: drag the slider in the middle column up to do the transition by hand<br>
+<b>T-bar</b>: drag the slider in the middle column to the right to do the transition by hand<br>
 <b>Ctrl+Z / Ctrl+Y</b>: undo / redo<br>
 <b>F11</b>: fullscreen output on/off<br>
 <b>Audio inputs</b>: 🖼♫ = play with visual (cover art, or black screen) &nbsp; ♫ = audio only (screen unchanged)<br>
@@ -324,20 +324,18 @@ class MainWindow(QMainWindow):
         self.btn_ov_off.clicked.connect(lambda: self.toggle_overlay_key())
         mid.addWidget(self.btn_ov_off)
         mid.addSpacing(6)
-        tb = QHBoxLayout()
-        self.tbar = QSlider(Qt.Vertical); self.tbar.setRange(0, 1000); self.tbar.setFixedWidth(46)
-        self.tbar.setMinimumHeight(70)
-        self.tbar.setToolTip(tr("T-bar: yukarı çekerek önizlemedeki girişi Hızlı Geçiş türüyle elle yayına alın.\n"
+        self.tbar = QSlider(Qt.Horizontal); self.tbar.setRange(0, 1000); self.tbar.setFixedHeight(34)
+        self.tbar.setToolTip(tr("T-bar: sağa çekerek önizlemedeki girişi Hızlı Geçiş türüyle elle yayına alın.\n"
                                 "Yarıda bırakabilir, geri çekerek vazgeçebilirsiniz."))
-        self.tbar.setStyleSheet("QSlider::groove:vertical{width:10px;background:#444;border-radius:5px;}"
-                                "QSlider::add-page:vertical{background:#2e9e44;border-radius:5px;}"
-                                "QSlider::handle:vertical{background:#ddd;height:18px;margin:0 -14px;border-radius:4px;}")
+        self.tbar.setStyleSheet("QSlider::groove:horizontal{height:10px;background:#444;border-radius:5px;}"
+                                "QSlider::sub-page:horizontal{background:#2e9e44;border-radius:5px;}"
+                                "QSlider::handle:horizontal{background:#ddd;width:18px;margin:-12px 0;border-radius:4px;}")
         self.tbar.valueChanged.connect(self._tbar_moved)
         self.tbar.sliderReleased.connect(self._tbar_released)
         tl = QLabel("T-bar"); tl.setAlignment(Qt.AlignCenter)
-        tb.addStretch(1); tb.addWidget(self.tbar); tb.addStretch(1)
         mid.addWidget(tl)
-        mid.addLayout(tb, 1)
+        mid.addWidget(self.tbar)
+        mid.addStretch(1)
         for w in (self.quick_combo, self.trans_ms):
             w.setFocusPolicy(Qt.ClickFocus)
         self.tbar.setFocusPolicy(Qt.NoFocus)
@@ -1149,7 +1147,14 @@ class MainWindow(QMainWindow):
         if it.kind in ("title", "clock"):
             dlg = TitleDialog(it, self)
             if dlg.exec():
+                old = (it.clock_mode, it.count_secs)
                 dlg.apply()
+                if it.kind == "clock" and (it.clock_mode, it.count_secs) != old:
+                    titles.reset_clock(it.id)
+                    for eng in (self.prev, self.prog):
+                        for lay in (eng.current, eng.overlay):
+                            if lay is not None and lay.item is it:
+                                lay.clock = titles.clock_state(it.id)
                 self._after_settings(it)
             return
         if it.kind in LIVE_KINDS:
