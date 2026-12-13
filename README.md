@@ -60,6 +60,8 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
   Canlı önizlemeli düzenleyici.
 - **Üst katman (overlay):** Yazı, alt bant, saat veya logo (PNG) kutucuğundaki **▣** ile girişi yayındaki görüntünün
   üstüne bindirin; altta geçiş yapsanız da üstte kalır. **O** tuşu kaldırır / son üst katmanı geri getirir.
+  Üst katman önizlemede de görünür: fareyle sürükleyerek taşıyın, tekerlekle büyütüp küçültün, çift tıkla sıfırlayın.
+  Arka planı şeffaf (saydamlığı %100'den az) bir yazı veya saati yayına aldığınızda otomatik olarak üst katman olur.
 - **Saat ve geri sayım (+ Saat):** Saat, geri sayım (ör. 05:00, bitince "Başlıyoruz!" yazısı) veya kronometre.
   Tam ekran ya da köşede üst katman olarak gösterin; ⏮ baştan, ⏯ duraklat (K), −1 / +1 dk.
 - **Videolarda renk düzeltme:** Video ayarlarında parlaklık, kontrast, doygunluk; yayında hemen uygulanır.

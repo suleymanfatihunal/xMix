@@ -64,6 +64,8 @@ Right-click a tile to reorder or remove it.
   Editor with live preview.
 - **Overlay:** with **▣** on a title, lower third, clock or logo (PNG) tile, put that input on top of the live picture;
   it stays on top while you switch what is underneath. **O** removes it / brings back the last overlay.
+  The overlay also shows in preview: drag it to move it, use the wheel to resize it, double-click to reset it.
+  A title or clock with a see-through background (opacity under 100%) becomes an overlay automatically when taken live.
 - **Clock and countdown (+ Clock):** time of day, countdown (e.g. 05:00, then "Starting now!") or stopwatch. Show it
   full screen or as a corner overlay; ⏮ restart, ⏯ pause (K), −1 / +1 min.
 - **Video color correction:** brightness, contrast and saturation in the video settings, applied live. Also works for
