@@ -18,7 +18,7 @@
   <img src="https://img.shields.io/badge/Python-PySide6%20(Qt%206)-3776AB?logo=python&logoColor=white" alt="Python + PySide6">
 </p>
 
-![xMix arayüzü: solda önizleme, sağda yayın, altta girişler](docs/arayuz.png)
+![xMix arayüzü: solda önizleme, sağda yayın, altta girişler](docs/arayuz_v09.png)
 
 Görselleri, videoları, müzikleri ve sunumları giriş olarak ekleyin, soldaki önizlemede hazırlayın, tek tuşla geçiş
 efektiyle (Fade, Wipe, Kaydır, Zoom) ikinci ekrana yansıtın. Projeyi `.xmix` dosyası olarak kaydedip daha sonra aynen geri açın.
@@ -36,7 +36,7 @@ Releases sayfasında her zaman yalnızca en son sürüm durur.
 > GitHub Actions tarafından bu koddan otomatik derlenir.
 
 ## Nasıl çalışır?
-![xMix nasıl çalışır](docs/calisma.png)
+![xMix nasıl çalışır](docs/calisma_v09.png)
 
 1. **Ekle:** Görsel, video, ses, PDF ve PowerPoint dosyalarını pencereye sürükleyip bırakın.
 2. **Hazırla:** Bir kutucuğa tıklayın; içerik soldaki turuncu **ÖNİZLEME** ekranında görünür.
@@ -78,7 +78,7 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
   Uygulama kurmak gerekmez; xMix'in gösterdiği adresi (ör. `http://192.168.1.20:8088/`) açmanız yeterli.
   Telefonda önizleme ve yayın ekranları küçük resim olarak canlı görünür.
 
-  ![Telefondan kumanda: önizleme ve yayın ekranları, geçiş butonları ve girişler](docs/kumanda.png)
+  ![Telefondan kumanda: önizleme ve yayın ekranları, geçiş butonları ve girişler](docs/kumanda_v09.png)
 - **Geri al / yinele:** Ctrl+Z / Ctrl+Y (ve üst çubuktaki ↶ ↷) ile giriş ekleme, silme, sıralama, ayar ve playlist
   değişiklikleri geri alınır.
 - **Giriş adı ve renk etiketi:** Sağ tık → **Yeniden adlandır**, **Renk etiketi** (8 renk), **Çoğalt**. Alttaki

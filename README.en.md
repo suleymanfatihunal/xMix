@@ -18,7 +18,7 @@
   <img src="https://img.shields.io/badge/Python-PySide6%20(Qt%206)-3776AB?logo=python&logoColor=white" alt="Python + PySide6">
 </p>
 
-![xMix interface: preview on the left, program on the right, inputs below](docs/interface_en.png)
+![xMix interface: preview on the left, program on the right, inputs below](docs/interface_en_v09.png)
 
 Add images, videos, music and presentations as inputs, cue them in the preview on the left, then send them to the
 second screen with one key and a transition (Fade, Wipe, Slide, Zoom). Save the project as an `.xmix` file and open it
@@ -40,7 +40,7 @@ switch any time from the **🌐 Dil / Language** menu or the **🌐 EN / TR** bu
 > automatically from it by GitHub Actions.
 
 ## How does it work?
-![How xMix works](docs/how_it_works_en.png)
+![How xMix works](docs/how_it_works_en_v09.png)
 
 1. **Add:** Drag and drop image, video, audio, PDF and PowerPoint files onto the window.
 2. **Prepare:** Click a tile; it appears in the orange **PREVIEW** on the left.
@@ -81,7 +81,7 @@ Right-click a tile to reorder or remove it.
   Quick Transition, Cut, FTB, previous / next, playlist and overlays. Optional PIN. Nothing to install; open the
   address xMix shows (e.g. `http://192.168.1.20:8088/`). The phone shows small live pictures of the preview and program.
 
-  ![Phone remote: preview and program screens, transition buttons and inputs](docs/remote_en.png)
+  ![Phone remote: preview and program screens, transition buttons and inputs](docs/remote_en_v09.png)
 - **Undo / redo:** Ctrl+Z / Ctrl+Y (and ↶ ↷ in the top bar) undo adding, removing, reordering inputs, settings and
   playlist changes.
 - **Input names and color tags:** right-click → **Rename**, **Color tag** (8 colors), **Duplicate**. Use **Show** at
