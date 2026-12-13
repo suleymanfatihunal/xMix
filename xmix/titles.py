@@ -113,8 +113,10 @@ def _fit_font(item: MediaItem, text: str, px: float, bold: bool, max_w: float, m
     return f
 
 
-def render(item: MediaItem, W: int, H: int, overlay: bool, state: ClockState | None = None) -> QImage:
-    """Girişi W x H boyutunda çizer. overlay=True ise arka plan şeffaftır (üst katman)."""
+def render(item: MediaItem, W: int, H: int, overlay: bool, state: ClockState | None = None,
+           box_out: list | None = None) -> QImage:
+    """Girişi W x H boyutunda çizer. overlay=True ise arka plan şeffaftır (üst katman).
+    box_out verilirse yazının kapladığı alan (QRectF) ona eklenir (üst katmanı taşıma/boyutlandırma için)."""
     W, H = max(16, int(W)), max(16, int(H))
     img = QImage(W, H, QImage.Format_ARGB32_Premultiplied)
     img.fill(Qt.transparent if overlay else QColor("black"))
@@ -140,9 +142,9 @@ def render(item: MediaItem, W: int, H: int, overlay: bool, state: ClockState | N
         gap = fm2.height() * 0.4 if sub else 0
         total = r1.height() + gap + r2.height()
         y = (H - total) / 2
+        bw = max(r1.width(), r2.width()) + main_px * 1.2
+        box = QRectF((W - bw) / 2, y - main_px * 0.35, bw, total + main_px * 0.7)
         if overlay and item.bg_opacity > 0:
-            bw = max(r1.width(), r2.width()) + main_px * 1.2
-            box = QRectF((W - bw) / 2, y - main_px * 0.35, bw, total + main_px * 0.7)
             path = QPainterPath(); path.addRoundedRect(box, main_px * 0.25, main_px * 0.25)
             p.fillPath(path, bg)
         _draw_text(p, QRectF(pad, y, box_w, r1.height()), main, f1, txt_col, Qt.AlignHCenter | Qt.AlignTop, True)
@@ -196,6 +198,8 @@ def render(item: MediaItem, W: int, H: int, overlay: bool, state: ClockState | N
             _draw_text(p, QRectF(x, y + pad * 0.7 + fm1.height(), w, fm2.height()), sub, f2, txt_col,
                        Qt.AlignHCenter | Qt.AlignTop, item.bg_opacity < 30)
     p.end()
+    if box_out is not None:
+        box_out.append(box)
     return img
 
 
@@ -206,4 +210,4 @@ def default_title(kind: str) -> MediaItem:
                          style="center", font_size=22, bg_color="#000000", bg_opacity=100, show_seconds=True,
                          text="", subtext="")
     return MediaItem(path="", kind="title", name=tr("Yazı"), text=tr("Başlık"), subtext="", style="center",
-                     font_size=9, bg_color="#1f5fa8", bg_opacity=85)
+                     font_size=9, bg_color="#1f5fa8", bg_opacity=100)

@@ -83,8 +83,8 @@ QPushButton:hover, QToolButton:hover { background:#4a4a52; }
 QPushButton:pressed, QToolButton:pressed { background:#2a2a2e; }
 QPushButton:checked, QToolButton:checked { background:#1f6f3a; border-color:#2e9e44; }
 QPushButton:disabled, QToolButton:disabled { color:#777; }
-QPushButton#trans { min-height:30px; font-weight:bold; }
-QPushButton#quick { min-height:40px; font-weight:bold; background:#1f5fa8; border-color:#2b78d0; }
+QPushButton#trans { min-height:22px; font-weight:bold; }
+QPushButton#quick { min-height:36px; font-weight:bold; background:#1f5fa8; border-color:#2b78d0; }
 QPushButton#ftb:checked { background:#a31515; border-color:#d02020; }
 QPushButton#fullscreen { font-weight:bold; padding:5px 16px; }
 QPushButton#fullscreen:checked { background:#2e9e44; }
@@ -106,6 +106,15 @@ class TileArea(QWidget):
         self.hint = QLabel(tr("Görsel, video, ses, PDF veya PowerPoint dosyalarını pencereye sürükleyip bırakın ya da “+ Medya Ekle”ye tıklayın."))
         self.hint.setStyleSheet("color:#888;padding:20px;")
 
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit_height()
+
+    def _fit_height(self):
+        # kaydırma alanı son satırın butonlarını da gösterebilsin
+        h = self.flow.heightForWidth(self.width())
+        if self.minimumHeight() != h:
+            self.setMinimumHeight(h)
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls() or e.mimeData().hasFormat(ITEM_MIME):
             e.acceptProposedAction()
@@ -247,6 +256,9 @@ class MainWindow(QMainWindow):
         self.prev_view = SceneView(self.prev)
         self.prev_view.setMinimumSize(320, 180)
         self.prev_view.setAcceptDrops(False)
+        self.prev_view.drag_overlay = True
+        self.prev_view.overlayMoved.connect(self._overlay_moved)
+        self.prev_view.overlayEdited.connect(self._overlay_edited)
         self.prev_bar = VideoBar(self.prev, on_page=self.change_page, on_pages=self.open_pages,
                                  on_audio_visual=lambda iid: self.go_live(iid, None),
                                  on_audio_only=self.play_music)
@@ -314,7 +326,7 @@ class MainWindow(QMainWindow):
         mid.addSpacing(6)
         tb = QHBoxLayout()
         self.tbar = QSlider(Qt.Vertical); self.tbar.setRange(0, 1000); self.tbar.setFixedWidth(46)
-        self.tbar.setMinimumHeight(90)
+        self.tbar.setMinimumHeight(70)
         self.tbar.setToolTip(tr("T-bar: yukarı çekerek önizlemedeki girişi Hızlı Geçiş türüyle elle yayına alın.\n"
                                 "Yarıda bırakabilir, geri çekerek vazgeçebilirsiniz."))
         self.tbar.setStyleSheet("QSlider::groove:vertical{width:10px;background:#444;border-radius:5px;}"
@@ -329,9 +341,16 @@ class MainWindow(QMainWindow):
         for w in (self.quick_combo, self.trans_ms):
             w.setFocusPolicy(Qt.ClickFocus)
         self.tbar.setFocusPolicy(Qt.NoFocus)
-        midw = QWidget(); midw.setLayout(mid); midw.setFixedWidth(150)
-        for b in midw.findChildren(QPushButton):
+        midin = QWidget(); midin.setLayout(mid)
+        mid.setContentsMargins(0, 0, 4, 0)
+        for b in midin.findChildren(QPushButton):
             b.setFocusPolicy(Qt.NoFocus)
+        # orta sütun alçak pencerede kaydırılabilir olsun; monitörlerin yüksekliğini zorlamasın
+        midw = QScrollArea(); midw.setWidget(midin); midw.setWidgetResizable(True)
+        midw.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        midw.setFrameShape(QScrollArea.NoFrame)
+        midw.setFixedWidth(162)
+        midw.setFocusPolicy(Qt.NoFocus)
 
         monitors = QHBoxLayout()
         pw = QWidget(); pw.setLayout(pcol)
@@ -761,6 +780,7 @@ class MainWindow(QMainWindow):
                 self.prog.show(it, "cut")
         if self.overlay_id in ids and self._item(self.overlay_id) is not old.get(self.overlay_id):
             self.prog.set_overlay(self._item(self.overlay_id), 0)
+            self.prev.set_overlay(self._item(self.overlay_id), 0)
         self._snap = snap
         self._snap_merge = False
         self._rebuild_tiles()
@@ -819,6 +839,7 @@ class MainWindow(QMainWindow):
             self.tile_area.hint.setText(tr("Bu renk etiketinde giriş yok. Sağ tık → Renk etiketi ile girişleri gruplayın."))
         else:
             self.tile_area.hint.setText(tr("Görsel, video, ses, PDF veya PowerPoint dosyalarını pencereye sürükleyip bırakın ya da “+ Medya Ekle”ye tıklayın."))
+        QTimer.singleShot(0, self.tile_area._fit_height)
         if not shown:
             self.tile_area.hint.setParent(self.tile_area)
             flow.addWidget(self.tile_area.hint)
@@ -1001,11 +1022,25 @@ class MainWindow(QMainWindow):
     def set_overlay(self, item_id):
         it = self._item(item_id) if item_id else None
         self.prog.set_overlay(it, 400)
+        self.prev.set_overlay(it, 400)   # önizlemede de görünsün: fareyle taşınabilir
+        self.prev_view.setToolTip(tr("Üst katmanı fareyle sürükleyerek taşıyın, tekerlekle büyütüp küçültün, "
+                                     "çift tıklayarak ilk yerine alın.") if it else "")
         self.overlay_id = it.id if it else None
         if it:
             self._last_overlay_id = it.id
         self._update_tile_states()
         self._update_headers()
+
+    def _overlay_moved(self):
+        for eng in (self.prev, self.prog):
+            if eng.overlay is not None:
+                eng.overlay.apply_ov_transform()
+
+    def _overlay_edited(self):
+        it = self._item(self.overlay_id)
+        if it:
+            self._update_tile(it, thumb=False)
+        self._mark_dirty()
 
     def toggle_overlay_key(self):
         if self.overlay_id:
@@ -1373,6 +1408,13 @@ class MainWindow(QMainWindow):
         if not it.exists:
             self.statusBar().showMessage(tr("Dosya bulunamadı: {path}").format(path=it.path), 5000)
             return False
+        if (it.kind in ("title", "clock") and it.bg_opacity < 100 and not manual and not from_playlist):
+            # Şeffaf arka planlı yazı / saat: yayındaki görüntü kalsın, yazı onun üstüne bindirilsin
+            if self.overlay_id != it.id:
+                self.set_overlay(it.id)
+            self.statusBar().showMessage(tr("Arka planı şeffaf olduğu için yayındaki görüntünün üstüne bindirildi "
+                                            "(üst katman). Kaldırmak için O veya ▣."), 5000)
+            return True
         kind = kind or self.project.default_transition
         self.adv_timer.stop()
         if it.kind == "audio":
@@ -1575,6 +1617,7 @@ class MainWindow(QMainWindow):
         self.prog.show(None, "cut")
         self.prev.show(None, "cut")
         self.prog.set_overlay(None, 0)
+        self.prev.set_overlay(None, 0)
         self.prog.set_overlay_hidden(False)
         self.overlay_id = self._last_overlay_id = None
         for w in list(self.pages_windows.values()):
@@ -1738,6 +1781,7 @@ class MainWindow(QMainWindow):
         self.remote.stop()
         self.music.stop()
         self.prog.set_overlay(None, 0)
+        self.prev.set_overlay(None, 0)
         self.prog.show(None, "cut")
         self.prev.show(None, "cut")
         sources.close_all()

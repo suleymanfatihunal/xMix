@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import sys
 
-from PySide6.QtCore import (QEvent, QObject, QTimer, QEasingCurve, QRectF, QSizeF, Qt, QUrl,
+from PySide6.QtCore import (QEvent, QObject, QPointF, QTimer, QEasingCurve, QRectF, QSizeF, Qt, QUrl,
                             QVariantAnimation, Signal)
 from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoSink
@@ -166,7 +166,22 @@ class Layer(QGraphicsRectItem):
         else:
             pm = QPixmap.fromImage(img).scaled(int(W), int(H), mode, Qt.SmoothTransformation)
         self.child.setPixmap(pm)
-        self.child.setPos((W - pm.width()) / 2, (H - pm.height()) / 2)
+        self._base_pos = QPointF((W - pm.width()) / 2, (H - pm.height()) / 2)
+        self._content = QRectF(0, 0, pm.width(), pm.height())
+        self.child.setPos(self._base_pos)
+        self.apply_ov_transform()
+
+    def apply_ov_transform(self):
+        """Üst katmanın konumu ve boyutu (önizlemede fareyle ayarlanır)."""
+        if not self.overlay or self.child is None or self.item is None:
+            return
+        it = self.item
+        W, H = self.engine.width, self.engine.height
+        c = getattr(self, "_content", None) or self.child.boundingRect()
+        self.child.setTransformOriginPoint(c.center())
+        self.child.setScale(max(0.05, float(it.ov_scale or 1.0)))
+        base = getattr(self, "_base_pos", QPointF(0, 0))
+        self.child.setPos(base + QPointF(float(it.ov_x) * W, float(it.ov_y) * H))
 
     def _tick_clock(self):
         if self.item is None:
@@ -186,9 +201,12 @@ class Layer(QGraphicsRectItem):
         fit = self.item.fit
         if kind in ("title", "clock"):
             self._last_text = titles.lines_for(self.item, self.clock)
-            img = titles.render(self.item, W, H, self.overlay, self.clock)
+            box = []
+            img = titles.render(self.item, W, H, self.overlay, self.clock, box)
             self.child.setPixmap(QPixmap.fromImage(img))
-            self.child.setPos(0, 0)
+            self._base_pos = QPointF(0, 0)
+            self._content = box[0] if box else QRectF(0, 0, W, H)
+            self.apply_ov_transform()
             return
         if kind == "document":
             # sayfayı hedef çözünürlükte çiz (keskin görüntü)
@@ -543,10 +561,14 @@ class SceneView(QGraphicsView):
     """Sahneyi en-boy oranını koruyarak gösteren görünüm (önizleme veya çıkış)."""
 
     escapePressed = Signal()
+    overlayMoved = Signal()      # üst katman fareyle taşınıyor / boyutlanıyor
+    overlayEdited = Signal()     # bırakıldı (kaydedilecek değişiklik)
 
     def __init__(self, engine: OutputEngine, parent=None, use_gl=False):
         super().__init__(engine.scene, parent)
         self.engine = engine
+        self.drag_overlay = False
+        self._drag = None
         if use_gl and not os.environ.get("XMIX_NO_GL"):
             try:
                 from PySide6.QtOpenGLWidgets import QOpenGLWidget
@@ -572,6 +594,59 @@ class SceneView(QGraphicsView):
     def showEvent(self, e):
         super().showEvent(e)
         self._fit()
+
+    # --- üst katmanı fareyle taşıma (yalnızca önizlemede) ----------------
+    def _ov_item(self):
+        lay = self.engine.overlay if self.drag_overlay else None
+        return lay.item if lay is not None else None
+
+    def mousePressEvent(self, e):
+        it = self._ov_item()
+        if it is not None and e.button() == Qt.LeftButton:
+            self._drag = (self.mapToScene(e.position().toPoint()), it.ov_x, it.ov_y)
+            self.viewport().setCursor(Qt.ClosedHandCursor)
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        it = self._ov_item()
+        if it is not None and self._drag is not None:
+            start, x0, y0 = self._drag
+            d = self.mapToScene(e.position().toPoint()) - start
+            it.ov_x = max(-1.0, min(1.0, x0 + d.x() / self.engine.width))
+            it.ov_y = max(-1.0, min(1.0, y0 + d.y() / self.engine.height))
+            self.overlayMoved.emit()
+            return
+        self.viewport().setCursor(Qt.OpenHandCursor if it is not None else Qt.ArrowCursor)
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if self._drag is not None:
+            self._drag = None
+            self.viewport().setCursor(Qt.OpenHandCursor)
+            self.overlayEdited.emit()
+            return
+        super().mouseReleaseEvent(e)
+
+    def mouseDoubleClickEvent(self, e):
+        it = self._ov_item()
+        if it is not None:
+            it.ov_x = it.ov_y = 0.0
+            it.ov_scale = 1.0
+            self.overlayMoved.emit()
+            self.overlayEdited.emit()
+            return
+        super().mouseDoubleClickEvent(e)
+
+    def wheelEvent(self, e):
+        it = self._ov_item()
+        if it is not None:
+            steps = e.angleDelta().y() / 120.0
+            it.ov_scale = max(0.1, min(5.0, float(it.ov_scale or 1.0) * (1.1 ** steps)))
+            self.overlayMoved.emit()
+            self.overlayEdited.emit()
+            return
+        super().wheelEvent(e)
 
     def keyPressEvent(self, e):
         if e.key() == Qt.Key_Escape:

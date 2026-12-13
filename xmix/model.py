@@ -124,6 +124,10 @@ class MediaItem:
     show_cover: bool = True             # kind == audio: kapak resmi varsa yayında göster
     page: int = 0                       # kind == document ise açık sayfa (0'dan başlar)
     tag: str = ""                       # renk etiketi (#rrggbb, boş = yok)
+    # üst katman olarak gösterilirken konum (çıkış genişliği/yüksekliğine oranla kaydırma) ve boyut
+    ov_x: float = 0.0
+    ov_y: float = 0.0
+    ov_scale: float = 1.0
     # --- yazı (title) ve saat (clock) girişleri
     text: str = ""
     subtext: str = ""

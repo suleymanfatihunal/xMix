@@ -169,7 +169,7 @@ class FlowLayout(QLayout):
     def minimumSize(self):
         s = QSize()
         for it in self._items:
-            s = s.expandedTo(it.minimumSize())
+            s = s.expandedTo(it.sizeHint())
         m = self.contentsMargins()
         return s + QSize(m.left() + m.right(), m.top() + m.bottom())
 

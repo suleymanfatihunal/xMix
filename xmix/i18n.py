@@ -430,6 +430,10 @@ EN = {
     'İpucu: ▣ düğmesiyle bu girişi yayındaki görüntünün üstüne bindirebilirsiniz\n(üst katman). Tam ekran yayına alındığında arka plan rengi kullanılır.': 'Tip: with the ▣ button you can put this input on top of the live picture\n(overlay). When taken live full screen, the background color is used.',
     '⏮ Baştan': '⏮ Restart',
     'Yazı rengi': 'Text',
+    'Üst katmanı fareyle sürükleyerek taşıyın, tekerlekle büyütüp küçültün, çift tıklayarak ilk yerine alın.':
+        'Drag the overlay with the mouse to move it, use the wheel to resize it, double-click to reset it.',
+    'Arka planı şeffaf olduğu için yayındaki görüntünün üstüne bindirildi (üst katman). Kaldırmak için O veya ▣.':
+        'Its background is transparent, so it was put on top of the live picture (overlay). Press O or ▣ to remove it.',
     '▣ Üst katman  (O)': '▣ Overlay  (O)',
     '▣ Üst katman olarak göster / kaldır': '▣ Show / remove as overlay',
     '📱 Kumanda…': '📱 Remote…',

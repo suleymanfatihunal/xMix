@@ -9,11 +9,13 @@ from __future__ import annotations
 import threading
 import weakref
 
+import sys
+
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtMultimedia import (QAudioInput, QAudioOutput, QCamera,
                                   QMediaCaptureSession, QMediaDevices, QScreenCapture,
-                                  QVideoSink, QWindowCapture)
+                                  QVideoFrame, QVideoSink, QWindowCapture)
 
 from .i18n import tr
 from .model import MediaItem
@@ -132,6 +134,13 @@ class LiveSource(QObject):
         self._subs: list = []           # weakref(Layer)
         self._stop_timer = QTimer(self, singleShot=True, interval=3000)
         self._stop_timer.timeout.connect(self._stop_if_unused)
+        # Ekran/pencere yakalama: Qt'nin yakalayıcısı görüntü vermezse (ör. iki ekran kartlı dizüstüler)
+        # yedek yönteme (ekran görüntüsü alarak, saniyede ~20 kare) geçilir.
+        self._good_frames = 0
+        self._frames_seen = 0
+        self._fallback = None
+        self._watchdog = QTimer(self, singleShot=True, interval=2500)
+        self._watchdog.timeout.connect(self._check_capture)
         self.ok = self._open()
 
     def _open(self) -> bool:
@@ -170,6 +179,11 @@ class LiveSource(QObject):
                         target = w
                         break
             if target is None:
+                if sys.platform == "win32" and _grab_window(it.device) is not None:
+                    # Qt listesinde yok ama Windows'ta bulunabiliyor: doğrudan yedek yöntemle yakala
+                    self._target_screen = None
+                    self._use_fallback()
+                    return True
                 self.error_text = tr("Pencere bulunamadı: {name}").format(name=it.device or "-")
                 return False
             self.capture = QWindowCapture(self)
@@ -184,9 +198,45 @@ class LiveSource(QObject):
             self.capture = QScreenCapture(self)
             self.capture.setScreen(scr)
             self.session.setScreenCapture(self.capture)
-        self.capture.errorOccurred.connect(lambda *_: self.error.emit(self.capture.errorString()))
+        self.capture.errorOccurred.connect(lambda *_: self._use_fallback())
+        self._target_window = target if it.source == "window" else None
+        self._target_screen = None if it.source == "window" else scr
         self.capture.start()
+        self._watchdog.start()
         return True
+
+    # --- yedek yakalama ------------------------------------------------
+    def _check_capture(self):
+        if self._fallback is None and self._good_frames == 0:
+            self._use_fallback()
+
+    def _use_fallback(self):
+        if self._fallback is not None or self.item.kind != "screen":
+            return
+        try:
+            if self.capture:
+                self.capture.stop()
+        except Exception:
+            pass
+        self._fallback = QTimer(self, interval=50)
+        self._fallback.timeout.connect(self._grab)
+        self._fallback.start()
+
+    def _grab(self):
+        if not self._layers():
+            return
+        img = None
+        if self.item.source == "window":
+            img = _grab_window(self.item.device)
+        else:
+            scr = self._target_screen or QGuiApplication.primaryScreen()
+            # screen.grabWindow(0) bütün ekranı alır (sanal masaüstü koordinatlarıyla)
+            g = scr.geometry()
+            img = scr.grabWindow(0, 0, 0, g.width(), g.height()).toImage()
+        if img is None or img.isNull():
+            return
+        frame = QVideoFrame(img.convertToFormat(QImage.Format_RGB32))
+        self._frame(frame)
 
     # --- abonelik
     def subscribe(self, layer):
@@ -208,6 +258,15 @@ class LiveSource(QObject):
         return [r() for r in self._subs if r() is not None]
 
     def _frame(self, frame):
+        if self._fallback is None and self.capture is not None and self._good_frames == 0:
+            # Bazı sistemlerde Qt yakalayıcısı simsiyah kare verir: gerçek görüntü gelene kadar say
+            self._frames_seen += 1
+            try:
+                small = frame.toImage().scaled(32, 18)
+                if any(small.pixel(x, y) & 0xFFFFFF for x in range(0, 32, 3) for y in range(0, 18, 3)):
+                    self._good_frames += 1
+            except Exception:
+                self._good_frames += 1
         for lay in self._layers():
             lay.push_frame(frame)
 
@@ -228,6 +287,9 @@ class LiveSource(QObject):
             close_source(self)
 
     def close(self):
+        self._watchdog.stop()
+        if self._fallback is not None:
+            self._fallback.stop()
         try:
             if self.camera:
                 self.camera.stop()
@@ -236,6 +298,61 @@ class LiveSource(QObject):
         except Exception:
             pass
         self.deleteLater()
+
+
+def _grab_window(title: str) -> QImage | None:
+    """Pencereyi başlığına göre bulup görüntüsünü al (Windows: PrintWindow, üstü kapalı olsa da çalışır)."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u, g = ctypes.windll.user32, ctypes.windll.gdi32
+        found = []
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def enum(hwnd, _):
+            if u.IsWindowVisible(hwnd):
+                n = u.GetWindowTextLengthW(hwnd)
+                if n:
+                    buf = ctypes.create_unicode_buffer(n + 1)
+                    u.GetWindowTextW(hwnd, buf, n + 1)
+                    if buf.value == title or (title and title.lower() in buf.value.lower()):
+                        found.append(hwnd)
+                        return False
+            return True
+        u.EnumWindows(enum, 0)
+        if not found:
+            return None
+        hwnd = found[0]
+        r = wintypes.RECT()
+        u.GetClientRect(hwnd, ctypes.byref(r))
+        w, h = r.right - r.left, r.bottom - r.top
+        if w < 2 or h < 2 or u.IsIconic(hwnd):
+            return None
+        hdc = u.GetDC(hwnd)
+        mdc = g.CreateCompatibleDC(hdc)
+        bmp = g.CreateCompatibleBitmap(hdc, w, h)
+        old = g.SelectObject(mdc, bmp)
+        # PW_CLIENTONLY | PW_RENDERFULLCONTENT: tarayıcı gibi GPU ile çizilen pencereler de alınır
+        u.PrintWindow(hwnd, mdc, 1 | 2)
+
+        class BIH(ctypes.Structure):
+            _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG),
+                        ("biPlanes", wintypes.WORD), ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD),
+                        ("biSizeImage", wintypes.DWORD), ("biXPelsPerMeter", wintypes.LONG),
+                        ("biYPelsPerMeter", wintypes.LONG), ("biClrUsed", wintypes.DWORD),
+                        ("biClrImportant", wintypes.DWORD)]
+        bih = BIH(ctypes.sizeof(BIH), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
+        buf = ctypes.create_string_buffer(w * h * 4)
+        g.GetDIBits(mdc, bmp, 0, h, buf, ctypes.byref(bih), 0)
+        g.SelectObject(mdc, old)
+        g.DeleteObject(bmp)
+        g.DeleteDC(mdc)
+        u.ReleaseDC(hwnd, hdc)
+        return QImage(buf.raw, w, h, w * 4, QImage.Format_RGB32).copy()
+    except Exception:
+        return None
 
 
 _sources: dict[str, LiveSource] = {}
