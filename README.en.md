@@ -79,7 +79,9 @@ Right-click a tile to reorder or remove it.
   same time (e.g. a second projector, a stage monitor).
 - **Phone remote (📱 Remote…):** from the browser of a phone or tablet on the same Wi-Fi, send inputs to preview / live,
   Quick Transition, Cut, FTB, previous / next, playlist and overlays. Optional PIN. Nothing to install; open the
-  address xMix shows (e.g. `http://192.168.1.20:8088/`).
+  address xMix shows (e.g. `http://192.168.1.20:8088/`). The phone shows small live pictures of the preview and program.
+
+  ![Phone remote: preview and program screens, transition buttons and inputs](docs/remote_en.png)
 - **Undo / redo:** Ctrl+Z / Ctrl+Y (and ↶ ↷ in the top bar) undo adding, removing, reordering inputs, settings and
   playlist changes.
 - **Input names and color tags:** right-click → **Rename**, **Color tag** (8 colors), **Duplicate**. Use **Show** at

@@ -691,6 +691,20 @@ class MainWindow(QMainWindow):
             return False
         return True
 
+    def remote_snapshot(self, which):
+        """Telefondaki küçük önizleme / yayın ekranları için anlık görüntü."""
+        eng = {"preview": self.prev, "program": self.prog}.get(which)
+        if eng is None:
+            return None
+        from PySide6.QtGui import QImage, QPainter
+        img = QImage(480, 270, QImage.Format_RGB32)
+        img.fill(Qt.black)
+        p = QPainter(img)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        eng.scene.render(p)
+        p.end()
+        return img
+
     def remote_thumb(self, iid):
         it = self._item(iid)
         if not it:

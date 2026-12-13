@@ -76,6 +76,9 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
 - **Telefondan kumanda (📱 Kumanda…):** Aynı Wi-Fi'deki telefon veya tabletin tarayıcısından girişleri önizlemeye /
   yayına alın, Hızlı Geçiş, Kes, FTB, önceki / sonraki, playlist ve üst katmanları yönetin. İsteğe bağlı PIN.
   Uygulama kurmak gerekmez; xMix'in gösterdiği adresi (ör. `http://192.168.1.20:8088/`) açmanız yeterli.
+  Telefonda önizleme ve yayın ekranları küçük resim olarak canlı görünür.
+
+  ![Telefondan kumanda: önizleme ve yayın ekranları, geçiş butonları ve girişler](docs/kumanda.png)
 - **Geri al / yinele:** Ctrl+Z / Ctrl+Y (ve üst çubuktaki ↶ ↷) ile giriş ekleme, silme, sıralama, ayar ve playlist
   değişiklikleri geri alınır.
 - **Giriş adı ve renk etiketi:** Sağ tık → **Yeniden adlandır**, **Renk etiketi** (8 renk), **Çoğalt**. Alttaki

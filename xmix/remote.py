@@ -103,6 +103,14 @@ class RemoteServer(QObject):
         if path == "/api/cmd":
             ok = self.main.remote_command(q.get("a", ""), q.get("id", ""))
             return 200, "application/json", json.dumps({"ok": bool(ok)}).encode()
+        if path.startswith("/snap/"):
+            img = self.main.remote_snapshot(path[len("/snap/"):])
+            if img is None:
+                return 404, "text/plain", b""
+            ba = QByteArray()
+            buf = QBuffer(ba); buf.open(QIODevice.WriteOnly)
+            img.save(buf, "JPG", 75)
+            return 200, "image/jpeg", bytes(ba)
         if path.startswith("/thumb/"):
             iid = path[len("/thumb/"):]
             pm = self.main.remote_thumb(iid)
@@ -117,62 +125,83 @@ class RemoteServer(QObject):
 
 PAGE = r"""<!DOCTYPE html>
 <html lang="__LANG__"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta name="theme-color" content="#1d1d20"><title>xMix</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#161619"><meta name="apple-mobile-web-app-capable" content="yes">
+<title>xMix</title>
 <style>
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:#1d1d20;color:#eee;font:15px system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-header{position:sticky;top:0;background:#1d1d20;padding:8px;z-index:2;border-bottom:1px solid #333}
-.st{display:flex;gap:6px;font-size:13px;margin-bottom:6px}
-.st div{flex:1;border-radius:6px;padding:5px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pv{background:#e67e22}.lv{background:#2e9e44}
-.row{display:flex;gap:6px;margin-top:6px}
-button{flex:1;border:0;border-radius:8px;padding:12px 4px;font-size:15px;font-weight:600;color:#fff;background:#3a3a3e}
-button:active{filter:brightness(1.3)}
-.quick{background:#1f5fa8;font-size:17px}.cut{background:#555}.ftb.on{background:#a31515}
-.pl.on{background:#8a1c1c}
-#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:8px}
-.t{background:#26262a;border:3px solid #3a3a3d;border-radius:8px;overflow:hidden}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+body{margin:0;background:#161619;color:#eee;font:15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:2;background:#161619f2;backdrop-filter:blur(8px);padding:10px 10px 8px;border-bottom:1px solid #2c2c31}
+.top{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.logo{font-weight:800;font-size:18px;letter-spacing:.3px}.logo span{color:#4f8df5}
+.dot{width:9px;height:9px;border-radius:50%;background:#2e9e44;box-shadow:0 0 6px #2e9e44}.dot.off{background:#a31515;box-shadow:none}
+.pl-info{margin-left:auto;font-size:12px;color:#9a9aa3}
+.mons{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mon{border-radius:8px;overflow:hidden;background:#000;border:2px solid #e67e22}
+.mon.lv{border-color:#2e9e44}
+.mon .h{font-size:11px;font-weight:700;padding:3px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#e67e22}
+.mon.lv .h{background:#2e9e44}
+.mon img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#000}
+.row{display:flex;gap:6px;margin-top:8px}
+button{flex:1;min-width:0;white-space:nowrap;overflow:hidden;border:0;border-radius:10px;padding:12px 4px;font:600 14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#fff;background:#33333a}
+button:active{filter:brightness(1.35);transform:scale(.98)}
+.quick{background:#1f5fa8;font-size:16px;flex:2}.plb{flex:1.4}.cut{background:#4a4a52}
+.on{background:#a31515!important}.ov.on{background:#8a55d6!important}.plb.on{background:#2e9e44!important}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:10px}
+.t{background:#232327;border:2px solid #333338;border-radius:10px;overflow:hidden;position:relative}
 .t.p{border-color:#e67e22}.t.l{border-color:#2e9e44}
+.tag{position:absolute;left:0;top:0;right:0;height:4px}
 .t img{width:100%;aspect-ratio:16/9;display:block;background:#000;object-fit:contain}
-.n{padding:4px 6px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.n b{margin-right:4px}
-.tb{display:flex;gap:4px;padding:0 4px 4px}.tb button{padding:8px 2px;font-size:13px}
-.tb .go{background:#2e9e44}.tb .ov.on{background:#8a55d6}
-#msg{position:fixed;bottom:10px;left:50%;transform:translateX(-50%);background:#a31515;padding:8px 14px;border-radius:8px;display:none}
+.n{padding:5px 7px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.n b{display:inline-block;min-width:18px;margin-right:4px;color:#9a9aa3}
+.badge{position:absolute;right:6px;top:8px;font-size:10px;font-weight:800;padding:2px 6px;border-radius:5px;background:#2e9e44}
+.badge.p{background:#e67e22}.badge.o{background:#8a55d6}
+.tb{display:flex;gap:5px;padding:0 6px 6px}.tb button{padding:9px 2px;font-size:13px;border-radius:8px}
+.tb .go{background:#2e9e44}
+#msg{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#a31515;padding:9px 16px;border-radius:10px;display:none;font-weight:600}
 </style></head><body>
 <header>
-<div class="st"><div class="pv" id="pv">-</div><div class="lv" id="lv">-</div></div>
-<div class="row"><button class="quick" onclick="cmd('quick')" id="bq">HIZLI GEÇİŞ</button><button class="cut" onclick="cmd('cut')" id="bc">KES</button></div>
+<div class="top"><div class="logo">x<span>Mix</span></div><div class="dot" id="dot"></div><div class="pl-info" id="pli"></div></div>
+<div class="mons">
+<div class="mon"><div class="h" id="pv">-</div><img id="spv" alt=""></div>
+<div class="mon lv"><div class="h" id="lv">-</div><img id="spg" alt=""></div>
+</div>
+<div class="row"><button class="quick" onclick="cmd('quick')" id="bq"></button><button class="cut" onclick="cmd('cut')" id="bc"></button></div>
 <div class="row"><button onclick="cmd('prev')">◀</button><button onclick="cmd('next')">▶</button>
-<button class="ftb" id="ftb" onclick="cmd('ftb')">FTB</button><button class="pl" id="pl" onclick="cmd('playlist')">▶ PL</button>
-<button id="ovoff" onclick="cmd('overlay_off')">▣ ✕</button></div>
+<button id="ftb" onclick="cmd('ftb')">FTB</button><button class="plb" id="pl" onclick="cmd('playlist')"></button>
+<button class="ov" id="ovoff" onclick="cmd('overlay_off')">▣</button></div>
 </header>
 <div id="grid"></div><div id="msg"></div>
 <script>
 const EN=document.documentElement.lang=="en";
-const T=EN?{quick:"QUICK TRANSITION",cut:"CUT",prev:"PREVIEW",live:"LIVE",go:"Live",pin:"PIN:",off:"Connection lost",black:"BLACK",empty:"empty"}
- :{quick:"HIZLI GEÇİŞ",cut:"KES",prev:"ÖNİZLEME",live:"YAYIN",go:"Yayın",pin:"PIN:",off:"Bağlantı yok",black:"SİYAH",empty:"boş"};
-document.getElementById("bq").textContent=T.quick;document.getElementById("bc").textContent=T.cut;
-let pin=localStorage.getItem("xmix_pin")||"";let last="";
+const T=EN?{quick:"QUICK TRANSITION",cut:"CUT",prev:"PREVIEW",live:"PROGRAM",go:"Live",pin:"PIN:",off:"Connection lost",black:"BLACK",pl:"Playlist",ovl:"OVERLAY",pvb:"PVW",lvb:"LIVE"}
+ :{quick:"HIZLI GEÇİŞ",cut:"KES",prev:"ÖNİZLEME",live:"YAYIN",go:"Yayın",pin:"PIN:",off:"Bağlantı yok",black:"SİYAH",pl:"Playlist",ovl:"ÜST KATMAN",pvb:"ÖNİZ.",lvb:"YAYIN"};
+const $=id=>document.getElementById(id);
+$("bq").textContent=T.quick;$("bc").textContent=T.cut;
+let pin=localStorage.getItem("xmix_pin")||"";let last="",snapKey="",n=0;
 function q(){return pin?("&pin="+encodeURIComponent(pin)):""}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 async function api(u){const r=await fetch(u+(u.includes("?")?"":"?")+q());
  if(r.status==401){pin=prompt(T.pin)||"";localStorage.setItem("xmix_pin",pin);throw "pin"}return r.json()}
-async function cmd(a,id){try{await api("/api/cmd?a="+a+(id?"&id="+id:""));refresh()}catch(e){}}
-function msg(t){const m=document.getElementById("msg");m.textContent=t;m.style.display=t?"block":"none"}
+async function cmd(a,id){if(navigator.vibrate)navigator.vibrate(15);try{await api("/api/cmd?a="+a+(id?"&id="+id:""));snapKey="";refresh()}catch(e){}}
+function msg(t){$("msg").textContent=t;$("msg").style.display=t?"block":"none";$("dot").classList.toggle("off",!!t)}
 async function refresh(){let s;try{s=await api("/api/state")}catch(e){msg(T.off);return}msg("");
- document.getElementById("pv").textContent=T.prev+": "+(s.preview||"-");
- document.getElementById("lv").textContent=T.live+": "+(s.ftb?T.black:(s.live||"-"))+(s.overlay?"  + ▣ "+s.overlay:"");
- document.getElementById("ftb").classList.toggle("on",s.ftb);
- const pl=document.getElementById("pl");pl.classList.toggle("on",s.playlist_running);pl.textContent=s.playlist_running?"■ PL":"▶ PL";
- const key=JSON.stringify(s.items)+s.preview_id+s.live_id+s.overlay_id;if(key==last)return;last=key;
- document.getElementById("grid").innerHTML=s.items.map((it,i)=>
-  `<div class="t ${it.id==s.live_id?"l":it.id==s.preview_id?"p":""}" style="${it.tag?"border-top-color:"+it.tag:""}">
-  <img src="/thumb/${it.id}?v=${it.v}${q()}" onclick="cmd('preview','${it.id}')" loading="lazy">
+ $("pv").textContent=T.prev+" · "+(s.preview||"-");
+ $("lv").textContent=T.live+" · "+(s.ftb?T.black:(s.live||"-"));
+ $("ftb").classList.toggle("on",s.ftb);
+ $("pl").classList.toggle("on",s.playlist_running);$("pl").textContent=(s.playlist_running?"■ ":"▶ ")+T.pl;
+ $("ovoff").classList.toggle("on",!!s.overlay_id);$("ovoff").textContent=s.overlay?"▣ ✕":"▣";
+ $("pli").textContent=s.overlay?("▣ "+s.overlay):(s.playlist_running?("Playlist "+(s.playlist_pos+1)+"/"+s.playlist_len):"");
+ const k=s.preview_id+"|"+s.live_id+"|"+s.overlay_id+"|"+s.ftb;n++;
+ if(k!=snapKey||n%3==0){snapKey=k;const t=Date.now();$("spv").src="/snap/preview?t="+t+q();$("spg").src="/snap/program?t="+t+q()}
+ const key=JSON.stringify(s.items)+k;if(key==last)return;last=key;
+ $("grid").innerHTML=s.items.map((it,i)=>{const L=it.id==s.live_id,P=it.id==s.preview_id,O=it.id==s.overlay_id;
+  return `<div class="t ${L?"l":P?"p":""}">${it.tag?`<div class="tag" style="background:${it.tag}"></div>`:""}
+  ${L?`<div class="badge">${T.lvb}</div>`:P?`<div class="badge p">${T.pvb}</div>`:""}${O?`<div class="badge o" style="top:${L||P?30:8}px">▣</div>`:""}
+  <img src="/thumb/${it.id}?v=${it.v}${q()}" onclick="cmd('preview','${it.id}')" loading="lazy" alt="">
   <div class="n" onclick="cmd('preview','${it.id}')"><b>${i+1}</b>${esc(it.name)}</div>
   <div class="tb"><button class="go" onclick="cmd('live','${it.id}')">${T.go}</button>
-  ${it.overlay_ok?`<button class="ov ${it.id==s.overlay_id?"on":""}" onclick="cmd('overlay','${it.id}')">▣</button>`:""}</div></div>`).join("");
+  ${it.overlay_ok?`<button class="ov ${O?"on":""}" onclick="cmd('overlay','${it.id}')">▣</button>`:""}</div></div>`}).join("");
 }
 refresh();setInterval(refresh,1000);
 </script></body></html>"""
