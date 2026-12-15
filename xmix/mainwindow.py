@@ -1293,6 +1293,10 @@ class MainWindow(QMainWindow):
     def _auto_tick(self):
         if not self.pl_running:
             return
+        if self.prog.manual_active:
+            # T-bar elle tutuluyor: geçişi yarıda kesip atlamak yerine bırakılmasını bekle
+            self.adv_timer.start(500)
+            return
         it = self._item(self.live_id)
         if it and it.kind == "document" and self.change_page(it.id, it.page + 1):
             return
@@ -1494,16 +1498,21 @@ class MainWindow(QMainWindow):
             self._tbar_prev_live = prev_live
         if v >= self.tbar.maximum():
             self.prog.manual_finish()
-        elif v <= 0:
+        elif v <= 0 and not self.tbar.isSliderDown():
             self.prog.manual_cancel()
         else:
+            # Sürgü basılıyken en başa kadar geri çekilse de geçiş iptal edilmez, 0 noktasında bekler;
+            # böylece ileri-geri sallarken yeni katman tekrar tekrar kurulmaz ve sürgü kilitlenmez.
             self.prog.manual_progress(v / self.tbar.maximum())
 
     def _tbar_released(self):
         self._tbar_lock = False
-        if not self._tbar_active:
+        if self._tbar_active:
+            if self.tbar.value() <= 0:
+                self.prog.manual_cancel()   # en başta bırakıldı: vazgeç
+            # yarıda bırakılırsa geçiş o noktada bekler; sürgü tekrar çekilerek tamamlanır veya iptal edilir
+        else:
             self._tbar_set(0)
-        # yarıda bırakılırsa geçiş o noktada bekler; sürgü tekrar çekilerek tamamlanır veya iptal edilir
 
     def _tbar_ended(self, completed):
         """T-bar geçişi bitti (completed) veya geri çekilerek iptal edildi."""
@@ -1513,8 +1522,8 @@ class MainWindow(QMainWindow):
             self._update_tile_states()
             self._update_headers()
         self._tbar_prev_live = None
-        if self.tbar.isSliderDown():
-            self._tbar_lock = True   # bırakılınca sıfırlanır
+        if completed and self.tbar.isSliderDown():
+            self._tbar_lock = True   # sona ulaştı: bırakılınca sıfırlanır
         else:
             self._tbar_set(0)
 
