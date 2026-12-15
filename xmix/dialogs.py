@@ -3,6 +3,7 @@ ek çıkışlar ve telefondan uzaktan kumanda."""
 from __future__ import annotations
 
 import copy
+from urllib.parse import quote
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QPixmap
@@ -11,7 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QComboBox, QDialog, QDia
                                QLineEdit, QPlainTextEdit, QPushButton, QSlider, QSpinBox,
                                QTimeEdit, QVBoxLayout, QWidget)
 
-from . import sources, titles
+from . import qr, sources, titles
 from .i18n import tr
 from .model import CLOCK_MODES, FIT_MODES, TITLE_STYLES, MediaItem
 from .widgets import ColorFxBox
@@ -360,13 +361,29 @@ class RemoteDialog(QDialog):
         self.info = QLabel(); self.info.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.info.setWordWrap(True)
         f.addRow(self.info)
+        # QR kod: telefon kamerasıyla okutunca kumanda doğrudan açılır
+        self.addr = QComboBox(); self.addr.currentIndexChanged.connect(self._show_qr)
+        self.addr_row = QLabel(tr("Adres:"))
+        f.addRow(self.addr_row, self.addr)
+        self.qr = QLabel(); self.qr.setAlignment(Qt.AlignCenter)
+        self.qr_hint = QLabel(tr("Telefonun kamerasıyla QR kodu okutun.")); self.qr_hint.setAlignment(Qt.AlignCenter)
+        f.addRow(self.qr)
+        f.addRow(self.qr_hint)
         f.addRow(QLabel(tr("Windows güvenlik duvarı izin isterse “Özel ağlar” için izin verin.")))
         b = QPushButton(tr("Kapat")); b.clicked.connect(self.accept)
         f.addRow(b)
         self.on.toggled.connect(self._apply)
         self.port.editingFinished.connect(self._apply)
         self.pin.editingFinished.connect(self._apply)
+        self._urls: list[str] = []
+        self._qr_key = None
         self._show_info()
+        # IP adresi değişirse (Wi-Fi değişimi, DHCP vb.) adres ve QR kod kendiliğinden yenilensin
+        self._watch = QTimer(self); self._watch.timeout.connect(self._check_urls); self._watch.start(2000)
+
+    def _check_urls(self):
+        if self.main.remote.is_running() and self.main.remote.urls() != self._urls:
+            self._show_info()
 
     def _apply(self, *_):
         ok = self.main.set_remote(self.on.isChecked(), self.port.value(), self.pin.text().strip())
@@ -376,9 +393,50 @@ class RemoteDialog(QDialog):
 
     def _show_info(self):
         srv = self.main.remote
-        if srv.is_running():
-            urls = "<br>".join(f"<b>{u}</b>" for u in srv.urls())
+        running = srv.is_running()
+        self._urls = srv.urls() if running else []
+        if running:
+            urls = "<br>".join(f"<b>{u}</b>" for u in self._urls)
             self.info.setText(tr("Açık. Telefonda şu adresi açın:") + "<br>" + urls)
         else:
             err = srv.last_error
             self.info.setText(tr("Kapalı.") + (f"<br><span style='color:#f77'>{err}</span>" if err else ""))
+        prev = self.addr.currentText()
+        self.addr.blockSignals(True)
+        self.addr.clear()
+        self.addr.addItems(self._urls)
+        if prev in self._urls:
+            self.addr.setCurrentText(prev)
+        self.addr.blockSignals(False)
+        many = len(self._urls) > 1
+        self.addr_row.setVisible(many); self.addr.setVisible(many)
+        self._show_qr()
+
+    def _show_qr(self, *_):
+        srv = self.main.remote
+        url = self.addr.currentText() if srv.is_running() else ""
+        if url and srv.pin:
+            url += "?pin=" + quote(srv.pin, safe="")
+        self.qr.setVisible(bool(url)); self.qr_hint.setVisible(bool(url))
+        if url and url != self._qr_key:
+            self.qr.setPixmap(qr_pixmap(url, 220))
+            self.qr.setToolTip(url)
+        self._qr_key = url
+        self.adjustSize()
+
+
+def qr_pixmap(text: str, size: int) -> QPixmap:
+    """Metnin QR kodunu beyaz zeminli, kenar boşluklu kare bir resim olarak çizer."""
+    from PySide6.QtGui import QPainter
+    m = qr.encode(text)
+    n = len(m) + 8  # 4 modüllük sessiz kenar
+    scale = max(1, size // n)
+    pm = QPixmap(n * scale, n * scale)
+    pm.fill(Qt.white)
+    p = QPainter(pm)
+    for r, row in enumerate(m):
+        for c, on in enumerate(row):
+            if on:
+                p.fillRect((c + 4) * scale, (r + 4) * scale, scale, scale, Qt.black)
+    p.end()
+    return pm

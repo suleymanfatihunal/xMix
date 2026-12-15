@@ -178,7 +178,9 @@ const T=EN?{quick:"QUICK TRANSITION",cut:"CUT",prev:"PREVIEW",live:"PROGRAM",go:
  :{quick:"HIZLI GEÇİŞ",cut:"KES",prev:"ÖNİZLEME",live:"YAYIN",go:"Yayın",pin:"PIN:",off:"Bağlantı yok",black:"SİYAH",pl:"Playlist",ovl:"ÜST KATMAN",pvb:"ÖNİZ.",lvb:"YAYIN"};
 const $=id=>document.getElementById(id);
 $("bq").textContent=T.quick;$("bc").textContent=T.cut;
-let pin=localStorage.getItem("xmix_pin")||"";let last="",snapKey="",n=0;
+let pin=localStorage.getItem("xmix_pin")||"";
+{const u=new URLSearchParams(location.search).get("pin");if(u!==null){pin=u;localStorage.setItem("xmix_pin",pin);history.replaceState(null,"",location.pathname)}}
+let last="",snapKey="",n=0;
 function q(){return pin?("&pin="+encodeURIComponent(pin)):""}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 async function api(u){const r=await fetch(u+(u.includes("?")?"":"?")+q());

@@ -75,7 +75,8 @@ Sağ tık menüsünden sıralama ve kaldırma yapılır.
   (ör. ikinci projeksiyon, sahne monitörü).
 - **Telefondan kumanda (📱 Kumanda…):** Aynı Wi-Fi'deki telefon veya tabletin tarayıcısından girişleri önizlemeye /
   yayına alın, Hızlı Geçiş, Kes, FTB, önceki / sonraki, playlist ve üst katmanları yönetin. İsteğe bağlı PIN.
-  Uygulama kurmak gerekmez; xMix'in gösterdiği adresi (ör. `http://192.168.1.20:8088/`) açmanız yeterli.
+  Uygulama kurmak gerekmez; xMix'in gösterdiği adresi (ör. `http://192.168.1.20:8088/`) açmanız yeterli
+  ya da pencerede çıkan QR kodu telefonun kamerasıyla okutun (IP değişirse QR kod da kendiliğinden yenilenir).
   Telefonda önizleme ve yayın ekranları küçük resim olarak canlı görünür.
 
   ![Telefondan kumanda: önizleme ve yayın ekranları, geçiş butonları ve girişler](docs/kumanda_v09.png)

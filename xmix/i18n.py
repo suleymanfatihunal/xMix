@@ -359,6 +359,8 @@ EN = {
     'Kamera / capture kartı:': 'Camera / capture card:',
     'Kamera bulunamadı: {name}': 'Camera not found: {name}',
     'Kapalı.': 'Off.',
+    'Adres:': 'Address:',
+    'Telefonun kamerasıyla QR kodu okutun.': 'Scan the QR code with your phone camera.',
     'Kapat': 'Close',
     'Kaynak:': 'Source:',
     'Kırmızı': 'Red',
