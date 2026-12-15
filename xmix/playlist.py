@@ -143,9 +143,14 @@ class PlaylistWindow(QDialog):
         self.refresh()
 
     def _add_ids(self, ids):
+        dur = self.main.project.default_duration
         for iid in ids:
-            if iid:
-                self.pl.append({"id": iid, "duration": None, "transition": None})
+            it = self.main._item(iid) if iid else None
+            if it is None:
+                continue
+            # "Yeni eklenenlerin süresi": görsel/renk/belge vb. bu süreyle eklenir (video/ses sonuna kadar oynar)
+            d = None if it.kind in ("video", "audio") else dur
+            self.pl.append({"id": iid, "duration": d, "transition": None})
         self._changed()
         self.table.scrollToBottom()
 
