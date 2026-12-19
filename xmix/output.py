@@ -253,7 +253,11 @@ class Layer(QGraphicsRectItem):
 
     def start(self):
         if self.player:
-            self.player.play()
+            if self.engine.audio_enabled:
+                self.player.play()
+            else:
+                # Önizleme: video oynamaz, ilk karede duraklatılmış bekler (⏯ ile elle oynatılabilir)
+                self.player.pause()
 
     def _on_status(self, status):
         if status == QMediaPlayer.LoadedMedia and self._start_pos > 0:
