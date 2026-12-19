@@ -84,9 +84,12 @@ class Layer(QGraphicsRectItem):
         elif item.kind == "video":
             self.setBrush(QColor("black"))
             self.player = QMediaPlayer()
-            self.audio = QAudioOutput()
-            self.player.setAudioOutput(self.audio)
-            self.apply_audio()
+            if engine.audio_enabled:
+                self.audio = QAudioOutput()
+                self.apply_audio()
+                self.player.setAudioOutput(self.audio)
+            # Sessiz motor (önizleme): ses çıkışı hiç bağlanmaz. Sessize alınmış bir QAudioOutput
+            # bile oynatma başında birkaç milisaniyelik sesi hoparlöre verebiliyor.
             self._video_child()
             self.player.setLoops(QMediaPlayer.Infinite if item.loop else 1)
             self.player.setSource(QUrl.fromLocalFile(os.path.abspath(item.path)))
@@ -280,7 +283,9 @@ class Layer(QGraphicsRectItem):
             self.player.stop()
             self.player.setVideoOutput(None)
             self.player.deleteLater()
-            self.audio.deleteLater()
+            if self.audio is not None:
+                self.audio.deleteLater()
+                self.audio = None
             self.player = None
         if self._fx_sink is not None:
             self._fx_sink.deleteLater()
